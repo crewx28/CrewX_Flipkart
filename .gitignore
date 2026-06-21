@@ -1,0 +1,32 @@
+# ── Secrets (NEVER commit) ───────────────────────────────────────────────
+.env
+.env.*
+*/.env
+*/.env.*
+backend/.env
+frontend/.env
+
+# ── Dataset (298k police records — large, sensitive) ─────────────────────
+*.csv
+jan to may police violation_anonymized791b166.csv
+
+# ── Python ───────────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# ── Node / frontend ──────────────────────────────────────────────────────
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+*.log
+
+# ── OS / editor ──────────────────────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+*.swp
