@@ -59,7 +59,7 @@ export default function Enforcement() {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-slate-400">Current:</span>
-          <span className="font-mono text-sm text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+          <span className="text-sm text-slate-700 bg-gray-50 px-2.5 py-1 rounded-lg border border-gray-200">
             {String(current_hour).padStart(2,'0')}:00 IST
           </span>
         </div>
@@ -83,8 +83,8 @@ export default function Enforcement() {
             </h3>
             <div className="grid grid-cols-2 gap-6">
               {[
-                { label:'Without AI (Patrol-based)', pct:35, color:'#ef4444', desc:'Reactive, random patrol' },
-                { label:'With AI Recommendations',   pct:eff, color:'#22c55e', desc:'Predictive, targeted' },
+                { label:'Standard patrol (reactive)', pct:35, color:'#ef4444', desc:'Reactive, random patrol' },
+                { label:'Predictive recommendations', pct:eff, color:'#22c55e', desc:'Predictive, targeted' },
               ].map(({ label, pct, color, desc }) => (
                 <div key={label}>
                   <p className="text-xs text-slate-400 mb-1.5">{label}</p>
@@ -123,8 +123,8 @@ export default function Enforcement() {
               )
             })}
             {upcoming > 0 && (
-              <span className="ml-auto px-2.5 py-1 rounded-full bg-yellow-100 text-yellow-700 text-xs font-bold border border-yellow-300 animate-pulse">
-                {upcoming} UPCOMING
+              <span className="ml-auto px-2.5 py-1 rounded-full bg-yellow-50 text-yellow-700 text-xs font-medium border border-yellow-200">
+                {upcoming} upcoming
               </span>
             )}
           </div>
@@ -159,13 +159,13 @@ export default function Enforcement() {
                         <span className="text-sm font-bold text-slate-800 truncate">{m.display}</span>
                         <SeverityBadge label={m.severity_label} />
                         {m.is_upcoming && (
-                          <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700 text-[10px] font-bold border border-yellow-300 animate-pulse">
-                            UPCOMING
+                          <span className="px-2 py-0.5 rounded-md bg-yellow-50 text-yellow-700 text-[10px] font-medium border border-yellow-200">
+                            Upcoming
                           </span>
                         )}
                         {m.is_active && (
-                          <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold border border-red-300 animate-pulse">
-                            ACTIVE NOW
+                          <span className="px-2 py-0.5 rounded-md bg-red-50 text-red-700 text-[10px] font-semibold border border-red-200">
+                            Active now
                           </span>
                         )}
                       </div>
@@ -178,7 +178,7 @@ export default function Enforcement() {
                       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mb-2">
                         <span className="flex items-center gap-1 text-slate-500">
                           <Clock size={11} />
-                          Deploy by <b className="text-slate-700 ml-1 font-mono">{m.deploy_time}</b>
+                          Deploy by <b className="text-slate-700 ml-1">{m.deploy_time}</b>
                         </span>
                         <span className="flex items-center gap-1 text-slate-500">
                           <MapPin size={11} />

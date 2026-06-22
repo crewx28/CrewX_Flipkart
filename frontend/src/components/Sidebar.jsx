@@ -17,7 +17,7 @@ export default function Sidebar({ summary }) {
             <Radio size={16} className="text-white" />
           </div>
           <div>
-            <p className="text-sm font-bold text-slate-100 leading-none">Gridlock 2.0</p>
+            <p className="text-sm font-bold text-slate-100 leading-none">VisMap</p>
             <p className="text-[10px] text-slate-500 mt-0.5">Parking Intelligence</p>
           </div>
         </div>

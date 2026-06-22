@@ -296,6 +296,24 @@ def _model_predict(model, zone_id, zone_volume, day_of_week, hour):
     return float(model.predict(feats)[0])
 
 
+def zone_hourly_forecast(model, zone_id, zone_volume, current_hour, current_dow, horizon=6):
+    """Per-hour RF predictions for one zone: current hour + next `horizon` hours."""
+    day_preds = [_model_predict(model, zone_id, zone_volume, current_dow, hr) for hr in range(24)]
+    zone_max  = max(day_preds) or 1.0
+    result = []
+    for step in range(horizon + 1):
+        hr  = (current_hour + step) % 24
+        val = day_preds[hr]
+        result.append({
+            "hour":                 hr,
+            "step":                 step,
+            "predicted_violations": round(val, 1),
+            "risk_probability":     round(min(1.0, val / zone_max), 2),
+            "is_current":           step == 0,
+        })
+    return result
+
+
 def generate_model_predictions(model, hotspots, zone_volume, current_hour,
                                current_dow, horizon=6, top_n=20):
     """

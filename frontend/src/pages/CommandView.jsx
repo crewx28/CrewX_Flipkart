@@ -5,12 +5,13 @@ import 'leaflet.heat'
 import {
   AlertTriangle, Clock, TrendingUp, X, MapPin,
   Activity, Car, Zap, ChevronRight, Layers, RefreshCw,
-  ThermometerSun, Shield, Train, PartyPopper, Cpu,
-  Crosshair, Siren, BadgeCheck, Loader2
+  ThermometerSun, Shield, Train, PartyPopper,
+  Crosshair, BadgeCheck, Loader2
 } from 'lucide-react'
 import { api, severityColor, formatCurrency, formatNumber, areaTypeStyle, roadContextStyle } from '../api'
 import SeverityBadge from '../components/SeverityBadge'
 import LoadingSpinner from '../components/LoadingSpinner'
+import { useTheme } from '../context/ThemeContext'
 
 const BENGALURU_CENTER = [12.9716, 77.5946]
 
@@ -29,7 +30,7 @@ function makeMarkerIcon(label, rank, isAnomaly = false, liveVc = null) {
     : ''
 
   const anomalyRing = isAnomaly
-    ? `<div style="position:absolute;inset:-6px;border-radius:50%;border:2px dashed #e879f9;opacity:0.85;box-shadow:0 0 12px #e879f9aa;"></div>`
+    ? `<div style="position:absolute;inset:-5px;border-radius:50%;border:2px dashed #f87171;opacity:0.8;"></div>`
     : ''
 
   // Live Mappls dot — top-right corner, color = current V/C severity
@@ -141,19 +142,7 @@ function MapplsTrafficLayer() {
   return null
 }
 
-// ─── Predictive alert ticker ──────────────────────────────────────────────────
-function AlertTicker({ predictions }) {
-  if (!predictions?.length) return null
-  const msg = predictions.map(p => `⚡ ${p.message}`).join('    ·    ')
-  return (
-    <div className="bg-gradient-to-r from-yellow-100 via-yellow-50 to-yellow-100 border-b border-yellow-300 px-4 py-1.5 overflow-hidden relative">
-      <div style={{ display:'inline-block', whiteSpace:'nowrap', animation:'ticker 45s linear infinite' }}
-           className="text-xs text-yellow-800 font-medium tracking-wide">
-        {msg}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{msg}
-      </div>
-    </div>
-  )
-}
+// AlertTicker removed — scrolling tickers are distracting and hard to read
 
 // ─── Hotspot Detail Panel ─────────────────────────────────────────────────────
 function HotspotPanel({ hotspot, onClose }) {
@@ -172,7 +161,7 @@ function HotspotPanel({ hotspot, onClose }) {
           <div>
             <div className="flex items-center gap-2 mb-1">
               <SeverityBadge label={hotspot.severity_label} size="lg" />
-              <span className="text-xs text-slate-400 font-mono">ZONE-{hotspot.zone_id}</span>
+              <span className="text-xs text-gray-400">Zone {hotspot.zone_id}</span>
             </div>
             <h3 className="text-base font-bold text-slate-800 leading-tight">{hotspot.police_station}</h3>
             {hotspot.location_hint && (
@@ -195,14 +184,11 @@ function HotspotPanel({ hotspot, onClose }) {
       <div className="p-4 space-y-4 flex-1">
         {/* Anomaly alert */}
         {hotspot.anomaly_flag && (
-          <div className="rounded-xl border border-fuchsia-300 bg-fuchsia-50 p-3 flex items-start gap-2.5">
-            <Siren size={16} className="text-fuchsia-500 shrink-0 mt-0.5 animate-pulse" />
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3 flex items-start gap-2.5">
+            <AlertTriangle size={15} className="text-red-500 shrink-0 mt-0.5" />
             <div>
-              <p className="text-xs font-bold text-fuchsia-700 flex items-center gap-1.5">
-                AI Anomaly Detected
-                <span className="px-1.5 py-px rounded bg-fuchsia-100 text-[9px] font-mono text-fuchsia-600">z={hotspot.anomaly_score}</span>
-              </p>
-              <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{hotspot.anomaly_desc}</p>
+              <p className="text-xs font-semibold text-red-700">Unusual spike detected</p>
+              <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">{hotspot.anomaly_desc}</p>
             </div>
           </div>
         )}
@@ -211,7 +197,7 @@ function HotspotPanel({ hotspot, onClose }) {
         <div>
           <div className="flex justify-between text-xs mb-1.5">
             <span className="text-slate-500">Severity Score</span>
-            <span className="font-bold font-mono" style={{ color }}>{hotspot.severity?.toFixed(1)} / 100</span>
+            <span className="font-semibold" style={{ color }}>{hotspot.severity?.toFixed(1)} / 100</span>
           </div>
           <div className="h-2.5 bg-slate-200 rounded-full overflow-hidden">
             <div className="h-full rounded-full"
@@ -226,9 +212,7 @@ function HotspotPanel({ hotspot, onClose }) {
         {/* Traffic Engineering KPIs */}
         <div className="rounded-xl border border-slate-200 overflow-hidden">
           <div className="bg-slate-100 px-3 py-2 border-b border-slate-200">
-            <p className="text-[10px] text-slate-500 uppercase tracking-widest font-semibold">
-              Traffic Engineering Metrics
-            </p>
+            <p className="text-xs font-semibold text-gray-500">Traffic Metrics</p>
           </div>
           <div className="grid grid-cols-2 divide-x divide-y divide-slate-200">
             <MetricCell label="LOS Grade" value={hotspot.los_grade} color={losColor} big />
@@ -282,10 +266,10 @@ function HotspotPanel({ hotspot, onClose }) {
           <div className="flex gap-2 flex-wrap">
             {hotspot.peak_hours?.map((h, i) => (
               <span key={h}
-                className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold ${
-                  i === 0 ? 'bg-red-100 text-red-700 border border-red-300' :
-                  i === 1 ? 'bg-orange-100 text-orange-700 border border-orange-300' :
-                            'bg-slate-100 text-slate-600 border border-slate-300'
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                  i === 0 ? 'bg-red-100 text-red-700 border border-red-200' :
+                  i === 1 ? 'bg-orange-100 text-orange-700 border border-orange-200' :
+                            'bg-gray-100 text-gray-600 border border-gray-200'
                 }`}>
                 {String(h).padStart(2,'0')}:00
               </span>
@@ -417,7 +401,7 @@ function ValidationCard({ data, loading, onClose }) {
         <div className="p-4 space-y-3 max-h-[80vh] overflow-y-auto">
 
           {/* Tier 1 — Confirmation */}
-          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Tier 1 — Hotspot Confirmation</p>
+          <p className="text-xs font-semibold text-gray-600">Tier 1 — Hotspot Confirmation</p>
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center">
               <p className="text-2xl font-bold text-emerald-700">{s.confirmation_rate}%</p>
@@ -435,8 +419,8 @@ function ValidationCard({ data, loading, onClose }) {
 
           {/* Tier 2 — Measured Flow (BPR) */}
           <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 space-y-2">
-            <p className="text-[10px] font-bold text-blue-700 uppercase tracking-widest flex items-center gap-1.5">
-              <Activity size={11} /> Tier 2 — Measured Traffic Flow (BPR)
+            <p className="text-xs font-semibold text-blue-700 flex items-center gap-1.5">
+              <Activity size={12} /> Tier 2 — Measured Traffic Flow
             </p>
             <div className="grid grid-cols-3 gap-1.5">
               <div className="bg-white rounded-lg border border-blue-100 p-2 text-center">
@@ -472,7 +456,7 @@ function ValidationCard({ data, loading, onClose }) {
                     ? <BadgeCheck size={12} className="text-emerald-500 shrink-0" />
                     : <Crosshair size={12} className="text-slate-400 shrink-0" />}
                   <span className="text-slate-700 truncate flex-1 font-medium">{r.location}</span>
-                  <span className="font-mono shrink-0 text-[10px]" style={{ color: r.confirmed ? '#16a34a' : '#94a3b8' }}>
+                  <span className="shrink-0 text-[10px] font-medium" style={{ color: r.confirmed ? '#16a34a' : '#94a3b8' }}>
                     {r.live_pct}% live
                   </span>
                 </div>
@@ -503,8 +487,8 @@ function MapLegend({ mode }) {
     : [{ color: '#ff1100', label:'High density' }, { color: '#ff8800', label:'Medium' }, { color: '#00cc44', label:'Low' }]
   return (
     <div className="absolute bottom-6 left-3 z-[900] bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-3 py-2.5 text-xs shadow-sm">
-      <p className="text-slate-400 uppercase tracking-widest text-[9px] mb-2 font-semibold">
-        {mode === 'congestion' ? 'Congestion Intensity' : 'Violation Density'}
+      <p className="text-gray-400 text-[10px] mb-2 font-medium">
+        {mode === 'congestion' ? 'Congestion intensity' : 'Violation density'}
       </p>
       {items.map(({ color, label }) => (
         <div key={label} className="flex items-center gap-2 mb-1">
@@ -525,7 +509,12 @@ function MapLegend({ mode }) {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
+const TILE_LIGHT = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+const TILE_DARK  = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+
 export default function CommandView() {
+  const { theme } = useTheme()
+  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
   const [hotspots, setHotspots] = useState([])
   const [predictions, setPredictions] = useState([])
   const [events, setEvents] = useState([])
@@ -603,17 +592,14 @@ export default function CommandView() {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Alert ticker */}
-      <AlertTicker predictions={predictions} />
-
       {/* Map controls bar */}
       <div className="bg-white border-b border-slate-200 px-4 py-2 flex items-center gap-3 flex-wrap">
         {/* Layer toggles */}
         <div className="flex items-center gap-1.5 bg-slate-100 rounded-lg p-1 border border-slate-200">
           <Layers size={13} className="text-slate-500 ml-1" />
           {[
-            { key: 'violations', label: 'Violations' },
-            { key: 'congestion', label: 'Congestion' },
+            { key: 'violations', label: 'Parking Violations' },
+            { key: 'congestion', label: 'Congestion Impact' },
             { key: 'off',        label: 'Off' },
           ].map(({ key, label }) => (
             <button key={key}
@@ -671,10 +657,7 @@ export default function CommandView() {
             <input type="checkbox" checked={showLiveCircles}
               onChange={e => setShowLiveCircles(e.target.checked)}
               className="w-3 h-3 accent-blue-500" />
-            <span className="text-xs text-slate-600 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse inline-block shrink-0" />
-              Live V/C Zones
-            </span>
+            <span className="text-xs text-gray-600">Live V/C</span>
           </label>
         )}
 
@@ -686,32 +669,50 @@ export default function CommandView() {
             className="flex-1 h-1 accent-blue-500"
             disabled={heatmapMode !== 'violations'}
           />
-          <span className="text-xs text-slate-500 font-mono w-16 shrink-0">
-            {selectedHour === -1 ? 'All hrs' : `${String(selectedHour).padStart(2,'0')}:00`}
+          <span className="text-xs text-gray-500 w-16 shrink-0">
+            {selectedHour === -1 ? 'All hours' : `${String(selectedHour).padStart(2,'0')}:00`}
           </span>
         </div>
 
         {/* Mappls ground-truth validation */}
         <button onClick={runValidation} disabled={validating}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-50">
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border border-gray-300 bg-white text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
           {validating ? <Loader2 size={12} className="animate-spin" /> : <BadgeCheck size={12} />}
           Validate vs Live Traffic
         </button>
 
-        {/* Model badge + refresh indicator */}
+        {/* Refresh */}
         <div className="ml-auto flex items-center gap-3">
-          {modelR2 != null && (
-            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-emerald-300 bg-emerald-50 text-[10px] font-semibold text-emerald-700"
-                  title="RandomForest demand-forecasting model accuracy (R²)">
-              <Cpu size={10} /> Forecast R²={modelR2}
-            </span>
-          )}
-          <button onClick={load} className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 transition-colors">
+          <button onClick={load} className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-700 transition-colors">
             <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-            {secsSince}s ago
+            Updated {secsSince}s ago
           </button>
         </div>
       </div>
+
+      {/* Parking-induced congestion context strip */}
+      {heatmapMode === 'congestion' && (
+        <div className="shrink-0 bg-purple-50 dark:bg-purple-900/20 border-b border-purple-100 px-5 py-1.5 flex items-center gap-2 text-xs text-purple-600">
+          <ThermometerSun size={12} className="shrink-0" />
+          <span className="font-semibold">Parking-induced congestion</span>
+          <span className="text-purple-300">·</span>
+          <span className="text-purple-500">violation type × BPR congestion multiplier × PCU/hr weighted</span>
+          <span className="text-purple-300">·</span>
+          <span className="text-purple-400">Double Parking = 3.0× (full carriageway lane blocked)</span>
+        </div>
+      )}
+      {heatmapMode === 'violations' && (
+        <div className="shrink-0 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 px-5 py-1.5 flex items-center gap-2 text-xs text-blue-600">
+          <Crosshair size={12} className="shrink-0" />
+          <span className="font-semibold">Illegal parking density</span>
+          <span className="text-blue-300">·</span>
+          <span className="text-blue-500">on-street + spillover near metro stations, commercial hubs &amp; events</span>
+          <span className="text-blue-300">·</span>
+          {selectedHour === -1
+            ? <span className="text-blue-400">all hours · 298,450 records</span>
+            : <span className="text-blue-400">{String(selectedHour).padStart(2,'0')}:00–{String(selectedHour+1).padStart(2,'0')}:00 IST</span>}
+        </div>
+      )}
 
       {/* Main content */}
       <div className="flex flex-1 relative overflow-hidden">
@@ -725,11 +726,15 @@ export default function CommandView() {
             <MapContainer
               center={BENGALURU_CENTER}
               zoom={12}
+              minZoom={10}
+              maxZoom={18}
+              maxBounds={[[12.70, 77.30], [13.25, 77.85]]}
+              maxBoundsViscosity={1.0}
               className="w-full h-full z-0"
               zoomControl
             >
               <TileLayer
-                url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+                url={tileUrl}
                 attribution='&copy; <a href="https://www.openstreetmap.org/">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
                 maxZoom={19}
               />
@@ -786,9 +791,8 @@ export default function CommandView() {
                     </Tooltip>
                     <Popup className="light-popup" closeButton={false}>
                       <div className="text-xs p-1 min-w-[210px]">
-                        <div className="font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full animate-pulse shrink-0" style={{ background: color }} />
-                          Mappls Live Traffic Data
+                        <div className="font-semibold text-slate-800 mb-1.5">
+                          Live Traffic Data
                         </div>
                         <div className="space-y-0.5 text-slate-600">
                           <div><b className="text-slate-800">{z.location}</b></div>
@@ -830,7 +834,7 @@ export default function CommandView() {
                         const color = vc >= 0.9 ? '#ef4444' : vc >= 0.7 ? '#f97316' : vc >= 0.5 ? '#eab308' : '#22c55e'
                         return (
                           <div className="mt-1 pt-1 border-t border-slate-200">
-                            <div className="text-[9px] text-slate-400 mb-0.5">MAPPLS LIVE</div>
+                            <div className="text-[9px] text-slate-400 mb-0.5">Live traffic</div>
                             <div style={{ color }} className="font-bold">
                               V/C {vc.toFixed(2)} · {lz.latest.congestion_pct}% congested
                             </div>
@@ -889,8 +893,8 @@ export default function CommandView() {
               {/* Mappls ground-truth note */}
               {showMapplsTraffic && (
                 <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[900] bg-white/90 backdrop-blur-sm border border-emerald-300 rounded-full px-3 py-1.5 text-xs text-emerald-700 flex items-center gap-2 pointer-events-none">
-                  <Activity size={12} className="animate-pulse" />
-                  Mappls live traffic — ground-truth validation overlay
+                  <Activity size={12} />
+                  Live traffic overlay active
                 </div>
               )}
             </MapContainer>
@@ -917,24 +921,24 @@ export default function CommandView() {
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center justify-between mb-0.5">
                 <h3 className="text-sm font-bold text-slate-800">Hotspot Zones</h3>
-                <span className="text-[10px] text-slate-400 font-mono">{hotspots.length} DETECTED</span>
+                <span className="text-xs text-gray-400">{hotspots.length} zones</span>
               </div>
               <p className="text-xs text-slate-400">Click a zone or marker to analyse</p>
             </div>
 
             {/* Anomaly Watch */}
             {anomalyZones.length > 0 && (
-              <div className="px-3 py-2.5 border-b border-fuchsia-200 bg-fuchsia-50">
-                <p className="text-[10px] text-fuchsia-600 uppercase tracking-widest mb-2 flex items-center gap-1 font-semibold">
-                  <Siren size={11} className="animate-pulse" /> AI Anomaly Watch · {anomalyZones.length}
+              <div className="px-3 py-2.5 border-b border-red-100 bg-red-50">
+                <p className="text-xs font-semibold text-red-700 mb-2 flex items-center gap-1.5">
+                  <AlertTriangle size={12} /> Anomalies ({anomalyZones.length})
                 </p>
                 <div className="space-y-1">
                   {anomalyZones.slice(0, 3).map(h => (
                     <button key={h.zone_id} onClick={() => handleMarkerClick(h)}
-                      className="w-full flex items-center gap-2 text-left rounded-md px-1.5 py-1 hover:bg-fuchsia-100 transition-colors">
-                      <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500 shrink-0" />
-                      <span className="text-[11px] text-slate-700 truncate flex-1">{h.police_station}</span>
-                      <span className="text-[10px] font-mono text-fuchsia-600 shrink-0">+{h.anomaly_excess}</span>
+                      className="w-full flex items-center gap-2 text-left rounded-md px-1.5 py-1 hover:bg-red-100 transition-colors">
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />
+                      <span className="text-xs text-gray-700 truncate flex-1">{h.police_station}</span>
+                      <span className="text-xs text-red-500 shrink-0">+{h.anomaly_excess}</span>
                     </button>
                   ))}
                 </div>
@@ -958,7 +962,7 @@ export default function CommandView() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-0.5">
                           <span className="text-xs font-semibold text-slate-700 truncate flex-1 flex items-center gap-1">
-                            {h.anomaly_flag && <Siren size={11} className="text-fuchsia-500 shrink-0" />}
+                            {h.anomaly_flag && <AlertTriangle size={11} className="text-red-400 shrink-0" />}
                             {h.police_station}
                           </span>
                           <SeverityBadge label={h.severity_label} />
@@ -980,7 +984,7 @@ export default function CommandView() {
                           <span className="text-[11px] text-slate-400">
                             <b className="text-slate-700">{formatNumber(h.count)}</b> violations
                           </span>
-                          <span className="text-[11px] font-mono"
+                          <span className="text-[11px] font-medium"
                             style={{ color: losColors[h.los_grade] }}>
                             LOS {h.los_grade}
                           </span>
@@ -1001,30 +1005,27 @@ export default function CommandView() {
 
             {/* Predictions footer */}
             {predictions.length > 0 && (
-              <div className="border-t border-slate-200 p-3 bg-yellow-50">
-                <p className="text-[10px] text-yellow-600 uppercase tracking-widest mb-2 flex items-center gap-1">
-                  <Cpu size={10} className="animate-pulse" /> AI Forecast · Next Surges
+              <div className="border-t border-gray-100 p-3">
+                <p className="text-xs font-semibold text-gray-600 mb-2.5 flex items-center gap-1.5">
+                  <TrendingUp size={12} className="text-gray-400" /> Predicted surges
                 </p>
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {predictions.slice(0, 4).map((p, i) => {
                     const risk = Math.round((p.risk_probability ?? 0) * 100)
                     const riskColor = risk >= 80 ? '#ef4444' : risk >= 55 ? '#f97316' : '#eab308'
                     return (
                       <div key={i}>
-                        <div className="flex justify-between items-center mb-0.5">
-                          <span className="text-xs text-slate-600 truncate flex-1">{p.location}</span>
-                          <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                            <span className="font-mono text-[10px] text-yellow-700">
-                              {String(p.predicted_hour).padStart(2,'0')}:00
-                            </span>
-                            <span className="text-[10px] text-slate-400">+{p.hours_until}h</span>
-                          </div>
+                        <div className="flex justify-between items-center mb-1">
+                          <span className="text-xs text-gray-600 truncate flex-1">{p.location}</span>
+                          <span className="text-xs text-gray-400 shrink-0 ml-2">
+                            {String(p.predicted_hour).padStart(2,'0')}:00 · +{p.hours_until}h
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <div className="h-1 flex-1 bg-slate-200 rounded-full overflow-hidden">
-                            <div className="h-full rounded-full" style={{ width: `${risk}%`, background: riskColor }} />
+                          <div className="h-1.5 flex-1 bg-gray-100 rounded-full overflow-hidden">
+                            <div className="h-full rounded-full transition-all" style={{ width: `${risk}%`, background: riskColor }} />
                           </div>
-                          <span className="text-[9px] font-mono shrink-0" style={{ color: riskColor }}>{risk}%</span>
+                          <span className="text-xs font-medium shrink-0 w-8 text-right" style={{ color: riskColor }}>{risk}%</span>
                         </div>
                       </div>
                     )
@@ -1092,16 +1093,16 @@ function LiveMonitor({ data }) {
   const isPending = active.length === 0
 
   return (
-    <div className="border-t border-blue-200 bg-blue-50 shrink-0">
+    <div className="border-t border-gray-100 shrink-0">
       {/* Header */}
       <div className="px-3 py-2 flex items-center justify-between">
-        <p className="text-[10px] font-bold text-blue-700 uppercase tracking-widest flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse inline-block" />
-          Live Flow Monitor
+        <p className="text-xs font-semibold text-gray-600 flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-blue-400 inline-block" />
+          Live flow
         </p>
         {data.last_poll
-          ? <span className="text-[9px] text-slate-400 font-mono">{relTime(data.last_poll)}</span>
-          : <span className="text-[9px] text-slate-400">polling soon…</span>
+          ? <span className="text-[10px] text-gray-400">{relTime(data.last_poll)}</span>
+          : <span className="text-[10px] text-gray-400">polling soon…</span>
         }
       </div>
 
@@ -1133,9 +1134,9 @@ function LiveMonitor({ data }) {
                     <div className="h-full rounded-full transition-all duration-700"
                          style={{ width: `${pct}%`, background: color }} />
                   </div>
-                  <span className="text-[9px] font-mono shrink-0 w-[4.5rem] text-right"
+                  <span className="text-[10px] shrink-0 w-[4.5rem] text-right font-medium"
                         style={{ color }}>
-                    {vc != null ? `V/C ${vc.toFixed(2)}` : '—'} · {z.latest?.congestion_pct ?? '—'}%
+                    {vc != null ? `V/C ${vc.toFixed(2)}` : '—'}
                   </span>
                 </div>
               </div>

@@ -3,13 +3,22 @@ import { MapContainer, TileLayer, Marker, Circle, Popup, Tooltip, useMap } from 
 import L from 'leaflet'
 import {
   Activity, Clock, Wifi, WifiOff, RefreshCw,
-  TrendingUp, TrendingDown, Minus, AlertTriangle, Car
+  TrendingUp, TrendingDown, Minus, AlertTriangle, Car, X, MapPin,
+  Map, ExternalLink, Camera, Layers, BarChart2
 } from 'lucide-react'
 import { api } from '../api'
+import { useTheme } from '../context/ThemeContext'
 
-const BENGALURU_CENTER = [12.9716, 77.5946]
-const MAPPLS_KEY       = import.meta.env.VITE_MAPPLS_MAP_KEY
-const POLL_INTERVAL    = 300   // seconds — matches backend cycle
+const BENGALURU_CENTER  = [12.9716, 77.5946]
+const MAPPLS_KEY        = import.meta.env.VITE_MAPPLS_MAP_KEY
+const POLL_INTERVAL     = 60    // seconds — matches backend cycle (SSE preferred)
+const TILE_LIGHT = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+const TILE_DARK  = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+
+function mapplsSnapshotUrl(lat, lng, zoom = 17, size = '640x380') {
+  if (!MAPPLS_KEY) return null
+  return `https://apis.mappls.com/advancedmaps/v1/${MAPPLS_KEY}/still_image?center=${lat},${lng}&zoom=${zoom}&size=${size}&markers=${lat},${lng}&ssf=1`
+}
 
 // ── Colour helpers ────────────────────────────────────────────────────────────
 function vcColor(vc) {
@@ -147,38 +156,459 @@ function NextPollCountdown({ lastPollTs }) {
   const m = Math.floor(secs / 60)
   const s = secs % 60
   return (
-    <span className="font-mono text-[10px] text-slate-400">
+    <span className="text-[10px] text-gray-400">
       next poll {m}:{String(s).padStart(2, '0')}
     </span>
   )
 }
 
+// ── FlyTo helper: re-centres mini-map when zone changes ──────────────────────
+function FlyTo({ center }) {
+  const map = useMap()
+  useEffect(() => { map.setView(center, 17, { animate: true }) }, [center])
+  return null
+}
+
+// ── Mappls satellite still-image (zoom 17, street detail) ────────────────────
+function MapplsSatelliteImage({ lat, lng }) {
+  const [status, setStatus] = useState('loading')
+  const src = mapplsSnapshotUrl(lat, lng, 17, '640x380')
+  const mapplsLink = `https://www.mappls.com/@${lat},${lng},17z`
+
+  if (!MAPPLS_KEY) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 h-full bg-gray-50 px-6 text-center">
+        <Camera size={28} className="text-gray-300" />
+        <p className="text-xs text-gray-500">
+          Add <span className="font-mono bg-gray-100 px-1 rounded">VITE_MAPPLS_MAP_KEY</span> to enable satellite view
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="relative w-full h-full bg-gray-100">
+      {status === 'loading' && (
+        <div className="absolute inset-0 flex items-center justify-center z-10">
+          <div className="flex flex-col items-center gap-2 text-gray-400">
+            <div className="w-6 h-6 border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin" />
+            <span className="text-xs">Loading Mappls snapshot…</span>
+          </div>
+        </div>
+      )}
+      {status === 'error' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-gray-400 px-4 text-center">
+          <MapPin size={28} className="text-gray-300" />
+          <p className="text-xs">Mappls snapshot unavailable for this location</p>
+          <a href={mapplsLink} target="_blank" rel="noopener noreferrer"
+             className="flex items-center gap-1 text-xs text-blue-500 hover:underline">
+            <ExternalLink size={10} /> View on Mappls
+          </a>
+        </div>
+      )}
+      <img
+        src={src}
+        alt="Mappls Satellite View"
+        className={`w-full h-full object-cover transition-opacity duration-300 ${status === 'ok' ? 'opacity-100' : 'opacity-0'}`}
+        onLoad={() => setStatus('ok')}
+        onError={() => setStatus('error')}
+      />
+      {status === 'ok' && (
+        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between">
+          <span className="bg-black/60 text-white text-[9px] px-2 py-0.5 rounded">
+            Mappls · zoom 17 · static map
+          </span>
+          <a href={mapplsLink} target="_blank" rel="noopener noreferrer"
+             className="flex items-center gap-1 bg-white/90 rounded px-2 py-1 text-[10px] text-gray-600 hover:bg-white shadow-sm">
+            <ExternalLink size={9} /> Open on Mappls
+          </a>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Mappls live traffic mini-map (zoom 17, traffic tile overlay) ──────────────
+// This IS the live proof: Mappls real-time traffic colours on the actual street
+function MapplsTrafficMiniMap({ center, vc, jamStatus: jam }) {
+  const { theme } = useTheme()
+  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
+  const color = vcColor(vc)
+  const markerIcon = L.divIcon({
+    className: '',
+    html: `<div style="
+      width:42px;height:42px;border-radius:50%;
+      background:${color};border:3.5px solid #fff;
+      box-shadow:0 2px 16px ${color}88,0 1px 4px rgba(0,0,0,0.3);
+      display:flex;align-items:center;justify-content:center;
+      color:#fff;font-size:12px;font-weight:800;letter-spacing:-0.5px;
+      transform:translate(-50%,-50%);">
+      ${vc != null ? vc.toFixed(2) : '—'}
+    </div>`,
+    iconSize: [0, 0], iconAnchor: [0, 0],
+  })
+
+  return (
+    <MapContainer
+      center={center} zoom={17}
+      minZoom={15} maxZoom={19}
+      zoomControl={true}
+      className="w-full h-full"
+      attributionControl={false}
+    >
+      <TileLayer url={tileUrl} maxZoom={19} />
+      <MapplsTrafficLayer />
+      <FlyTo center={center} />
+      {/* Jam aura ring */}
+      {jam && (
+        <Circle
+          center={center}
+          radius={jam === 'SEVERE' ? 280 : jam === 'JAM' ? 230 : 180}
+          pathOptions={{
+            color: JAM_COLOR[jam],
+            fillColor: JAM_COLOR[jam],
+            fillOpacity: jam === 'SEVERE' ? 0.14 : 0.08,
+            weight: jam === 'SEVERE' ? 2.5 : 1.5,
+            opacity: 0.75,
+            dashArray: jam === 'SEVERE' ? undefined : '8 5',
+          }}
+        />
+      )}
+      {/* Live V/C measurement circle */}
+      {vc != null && (
+        <Circle
+          center={center} radius={140}
+          pathOptions={{ color, fillColor: color, fillOpacity: 0.22, weight: 2.5, opacity: 0.9 }}
+        />
+      )}
+      <Marker position={center} icon={markerIcon} />
+    </MapContainer>
+  )
+}
+
+// ── 6-hour AI forecast bar strip ──────────────────────────────────────────────
+function ForecastStrip({ forecast, liveVc }) {
+  if (!forecast?.length) return null
+  const maxRisk = Math.max(...forecast.map(f => f.risk_probability), 0.01)
+
+  return (
+    <div className="px-4 pt-2.5 pb-2 border-t border-gray-100 shrink-0">
+      <div className="flex items-center justify-between mb-1.5">
+        <p className="text-[10px] font-semibold text-gray-500 flex items-center gap-1">
+          <BarChart2 size={10} /> AI Forecast — next 6 hours
+        </p>
+        <span className="text-[9px] text-gray-400">RF model · R² ≈ 0.92</span>
+      </div>
+      <div className="flex gap-1 items-end" style={{ height: 44 }}>
+        {/* Live V/C bar — actual Mappls measurement */}
+        {liveVc != null && (
+          <div className="flex-1 flex flex-col items-center gap-0.5 relative">
+            <div className="w-full rounded-t-sm relative overflow-hidden"
+                 style={{ height: Math.max(Math.round((liveVc / 1.0) * 36), 4), background: vcColor(liveVc) }}>
+              <div className="absolute inset-0 bg-white/20" />
+            </div>
+            <span className="text-[8px] font-bold text-blue-600 leading-tight">LIVE</span>
+            <span className="text-[7px] text-gray-400 leading-tight">{(liveVc * 100).toFixed(0)}%</span>
+          </div>
+        )}
+        {/* Separator */}
+        {liveVc != null && <div className="w-px bg-gray-200 self-stretch mx-0.5" />}
+        {/* RF model hourly predictions */}
+        {forecast.slice(1).map((f, i) => {
+          const barH  = Math.max(Math.round((f.risk_probability / maxRisk) * 36), 3)
+          const color = f.risk_probability > 0.75 ? '#ef4444'
+                      : f.risk_probability > 0.50 ? '#f97316'
+                      : f.risk_probability > 0.25 ? '#eab308'
+                      : '#22c55e'
+          const hLabel = `${String(f.hour).padStart(2,'0')}h`
+          return (
+            <div key={i} className="flex-1 flex flex-col items-center gap-0.5">
+              <div className="w-full rounded-t-sm" style={{ height: barH, background: color, opacity: 0.82 }} />
+              <span className="text-[8px] text-gray-500 leading-tight">{hLabel}</span>
+              <span className="text-[7px] text-gray-400 leading-tight">{(f.risk_probability * 100).toFixed(0)}%</span>
+            </div>
+          )
+        })}
+      </div>
+      <p className="text-[8px] text-gray-400 mt-1">
+        Blue bar = Mappls live V/C · grey bars = RF violation-load prediction per hour
+      </p>
+    </div>
+  )
+}
+
+// ── Zone detail modal: Live Traffic + Satellite + Map + AI Forecast ───────────
+function ZoneMapModal({ zone, hotspot, jam, onClose }) {
+  const { theme } = useTheme()
+  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
+  const [tab, setTab]         = useState('traffic')
+  const [detail, setDetail]   = useState(null)
+
+  // Fetch live detail (history + per-hour RF forecast) when zone changes
+  useEffect(() => {
+    if (!zone) return
+    setDetail(null)
+    api.zoneLiveDetail(zone.zone_id).then(setDetail).catch(() => {})
+  }, [zone?.zone_id])
+
+  if (!zone) return null
+  const vc     = zone.latest?.vc ?? null
+  const color  = vcColor(vc)
+  const center = [zone.lat, zone.lng]
+  const mapplsLink = `https://www.mappls.com/@${zone.lat},${zone.lng},17z`
+
+  const TABS = [
+    { id: 'traffic',   icon: <Layers size={11} />,  label: 'Live Traffic' },
+    { id: 'satellite', icon: <Camera size={11} />,  label: 'Satellite'    },
+    { id: 'map',       icon: <Map size={11} />,     label: 'Zone Map'     },
+  ]
+
+  const mapMarkerIcon = L.divIcon({
+    className: '',
+    html: `<div style="
+      width:34px;height:34px;border-radius:50%;
+      background:${color};border:3px solid #fff;
+      box-shadow:0 2px 12px rgba(0,0,0,0.25);
+      display:flex;align-items:center;justify-content:center;
+      color:#fff;font-size:11px;font-weight:700;
+      transform:translate(-50%,-50%);">
+      ${vc != null ? vc.toFixed(1) : '—'}
+    </div>`,
+    iconSize: [0, 0], iconAnchor: [0, 0],
+  })
+
+  return (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+         style={{ background: 'rgba(0,0,0,0.52)' }}
+         onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col"
+           style={{ maxHeight: '92vh' }}
+           onClick={e => e.stopPropagation()}>
+
+        {/* ── Header ── */}
+        <div className="px-4 py-3 flex items-start justify-between border-b border-gray-100 shrink-0">
+          <div>
+            <div className="flex items-center gap-2 mb-0.5">
+              <MapPin size={14} className="text-blue-500 shrink-0" />
+              <h2 className="text-sm font-semibold text-gray-900">{zone.location}</h2>
+              {vc != null && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md"
+                      style={{ color, background: color + '1a' }}>
+                  V/C {vc.toFixed(2)}
+                </span>
+              )}
+              {jam && (
+                <span className="text-[9px] font-black px-1.5 py-0.5 rounded text-white"
+                      style={{ background: JAM_COLOR[jam.status] }}>
+                  🅿 {jam.status}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-400 pl-5">
+              Zone {zone.zone_id} · Bengaluru
+              {detail?.area_type && <span className="ml-1.5 text-blue-500">{detail.area_type}</span>}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <a href={mapplsLink} target="_blank" rel="noopener noreferrer"
+               title="Open on Mappls"
+               className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-400 hover:text-blue-600 transition-colors">
+              <ExternalLink size={13} />
+            </a>
+            <button onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors text-gray-400 hover:text-gray-700">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* ── Tab bar ── */}
+        <div className="flex border-b border-gray-100 shrink-0">
+          {TABS.map(t => (
+            <button key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex-1 py-2 text-[11px] font-medium flex items-center justify-center gap-1 border-b-2 transition-colors ${
+                tab === t.id
+                  ? 'border-blue-500 text-blue-600 bg-blue-50/50'
+                  : 'border-transparent text-gray-400 hover:text-gray-600'
+              }`}>
+              {t.icon} {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* ── Media area (fixed height) ── */}
+        <div style={{ height: 270 }} className="relative shrink-0">
+
+          {/* Live Traffic tab — Mappls traffic tiles at zoom 17 = the live proof */}
+          {tab === 'traffic' && (
+            <>
+              <MapplsTrafficMiniMap center={center} vc={vc} jamStatus={jam?.status ?? null} />
+              {/* Overlay badge explaining what the colours mean */}
+              <div className="absolute top-2 left-2 z-[900] flex flex-col gap-1 pointer-events-none">
+                <div className="bg-black/65 text-white text-[9px] font-semibold px-2 py-1 rounded-lg backdrop-blur-sm flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-green-400 inline-block" />Free flow
+                  <span className="w-2 h-2 rounded-full bg-yellow-400 inline-block ml-1" />Moderate
+                  <span className="w-2 h-2 rounded-full bg-red-400 inline-block ml-1" />Heavy
+                </div>
+                {!MAPPLS_KEY && (
+                  <div className="bg-amber-500/90 text-white text-[9px] px-2 py-1 rounded">
+                    Add VITE_MAPPLS_MAP_KEY for traffic overlay
+                  </div>
+                )}
+              </div>
+              <div className="absolute bottom-2 right-2 z-[900] bg-black/60 text-white text-[9px] px-2 py-1 rounded pointer-events-none">
+                Mappls live traffic · zoom 17
+              </div>
+            </>
+          )}
+
+          {/* Satellite tab — Mappls still_image */}
+          {tab === 'satellite' && (
+            <MapplsSatelliteImage lat={zone.lat} lng={zone.lng} />
+          )}
+
+          {/* Zone Map tab — overview */}
+          {tab === 'map' && (
+            <MapContainer
+              center={center} zoom={15}
+              minZoom={13} maxZoom={18}
+              zoomControl={false}
+              className="w-full h-full"
+              attributionControl={false}
+            >
+              <TileLayer url={tileUrl} />
+              <FlyTo center={center} />
+              <Circle
+                center={center} radius={210}
+                pathOptions={{ color, fillColor: color, fillOpacity: 0.18, weight: 2 }}
+              />
+              <Marker position={center} icon={mapMarkerIcon} />
+            </MapContainer>
+          )}
+        </div>
+
+        {/* ── AI Forecast strip ── */}
+        <ForecastStrip forecast={detail?.hourly_forecast} liveVc={vc} />
+
+        {/* ── Stats row ── */}
+        <div className="grid grid-cols-3 divide-x divide-gray-100 border-t border-gray-100 shrink-0">
+          <StatBox label="Flow"       value={zone.latest ? `${zone.latest.flow_pcu_hr.toLocaleString()} PCU/hr` : '—'} />
+          <StatBox label="Delay"      value={zone.latest ? `${zone.latest.delay_s}s avg` : '—'} />
+          <StatBox label="Congestion" value={zone.latest ? `${zone.latest.congestion_pct}%` : '—'} />
+        </div>
+
+        {/* ── Jam alert ── */}
+        {jam && (
+          <div className="px-4 py-2.5 border-t border-gray-100 flex items-start gap-2.5 shrink-0"
+               style={{ background: JAM_BG[jam.status] }}>
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" style={{ color: JAM_COLOR[jam.status] }} />
+            <div>
+              <p className="text-xs font-semibold" style={{ color: JAM_COLOR[jam.status] }}>
+                {jam.status === 'SEVERE' ? 'Severe parking jam' : jam.status === 'JAM' ? 'Parking jam confirmed' : 'Jam building'}
+              </p>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Parking severity {jam.severity}/100 · {jam.capacity_reduction_pct}% capacity blocked
+                {zone.latest?.direction && <> · worst direction {zone.latest.direction}</>}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ── Hotspot context ── */}
+        {hotspot && (
+          <div className="px-4 py-2.5 border-t border-gray-100 flex items-center gap-3 shrink-0">
+            <p className="text-xs text-gray-500 flex-1">
+              Parking severity <span className="font-semibold text-gray-800">{hotspot.severity?.toFixed(0)}/100</span>
+              {hotspot.los_grade && <> · LOS <span className="font-semibold text-gray-800">{hotspot.los_grade}</span></>}
+              {detail?.capacity_reduction_pct != null && <> · {detail.capacity_reduction_pct}% cap. blocked</>}
+            </p>
+            {zone.trend && (
+              <span className={`text-xs font-medium ${zone.trend === 'up' ? 'text-red-500' : zone.trend === 'down' ? 'text-green-600' : 'text-gray-400'}`}>
+                {zone.trend === 'up' ? '↑ Worsening' : zone.trend === 'down' ? '↓ Improving' : '→ Stable'}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function StatBox({ label, value }) {
+  return (
+    <div className="px-3 py-2.5 text-center">
+      <p className="text-xs font-semibold text-gray-800">{value}</p>
+      <p className="text-[10px] text-gray-400 mt-0.5">{label}</p>
+    </div>
+  )
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function LiveTraffic() {
-  const [liveData,  setLiveData]  = useState(null)
-  const [hotspots,  setHotspots]  = useState([])
-  const [loading,   setLoading]   = useState(true)
-  const [selected,  setSelected]  = useState(null)
-  const [jamTab,    setJamTab]    = useState(false)  // sidebar tab: false=zones, true=jams
+  const { theme } = useTheme()
+  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
+  const [liveData,      setLiveData]     = useState(null)
+  const [hotspots,      setHotspots]     = useState([])
+  const [loading,       setLoading]      = useState(true)
+  const [selected,      setSelected]     = useState(null)
+  const [modalZone,     setModalZone]    = useState(null)
+  const [jamTab,        setJamTab]       = useState(false)
+  const [sseConnected,  setSseConnected] = useState(false)
+  const [lastUpdate,    setLastUpdate]   = useState(null)
 
   const hasTileKey    = !!MAPPLS_KEY
   const hasLiveZones  = !!liveData && liveData.status === 'ok'
   const noCredentials = !!liveData && liveData.status === 'credentials_required'
 
-  // Fetch hotspot severity data once (needed for jam classification)
+  // Fetch hotspot severity data once
   useEffect(() => {
     api.hotspots(20).then(d => setHotspots(d.hotspots || [])).catch(() => {})
   }, [])
 
-  // Poll live Mappls data every 5 minutes
+  // SSE connection — receives a push every ~60 s after each Mappls poll
   useEffect(() => {
-    const fetchLive = () =>
-      api.liveCongestion()
-        .then(d => { setLiveData(d); setLoading(false) })
-        .catch(() => setLoading(false))
-    fetchLive()
-    const id = setInterval(fetchLive, POLL_INTERVAL * 1000)
-    return () => clearInterval(id)
+    let sse = null
+    let fallbackId = null
+
+    function startFallback() {
+      setSseConnected(false)
+      const fetch = () =>
+        api.liveCongestion()
+          .then(d => { setLiveData(d); setLoading(false); setLastUpdate(new Date()) })
+          .catch(() => setLoading(false))
+      fetch()
+      fallbackId = setInterval(fetch, 60_000)
+    }
+
+    if (typeof EventSource !== 'undefined') {
+      sse = new EventSource('/api/live-stream')
+
+      sse.onopen = () => setSseConnected(true)
+
+      sse.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data)
+          setLiveData(data)
+          setLoading(false)
+          setSseConnected(true)
+          setLastUpdate(new Date())
+        } catch {}
+      }
+
+      sse.onerror = () => {
+        sse.close()
+        sse = null
+        startFallback()
+      }
+    } else {
+      startFallback()
+    }
+
+    return () => {
+      if (sse) sse.close()
+      if (fallbackId) clearInterval(fallbackId)
+    }
   }, [])
 
   // Zones with a live reading
@@ -216,16 +646,31 @@ export default function LiveTraffic() {
   const lastPoll      = liveData?.last_poll ?? null
   const isOnline      = hasTileKey || hasLiveZones
 
+  // Derive modal data from modalZone ID
+  const modalZoneData = modalZone != null ? zones.find(z => z.zone_id === modalZone) ?? null : null
+  const modalJam      = modalZone != null ? jamZones.find(j => j.zone_id === modalZone) ?? null : null
+  const modalHotspot  = modalZone != null ? hotspotMap[modalZone] ?? null : null
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
 
       {/* ── Top status bar ────────────────────────────────────────────── */}
       <div className="shrink-0 bg-white border-b border-slate-200 px-4 py-2 flex items-center gap-3">
         <div className="flex items-center gap-2">
-          <span className={`w-2 h-2 rounded-full shrink-0 ${isOnline ? 'bg-green-500 animate-pulse' : 'bg-slate-300'}`} />
-          <span className={`text-xs font-bold tracking-wider ${isOnline ? 'text-green-600' : 'text-slate-400'}`}>
-            {isOnline ? 'LIVE' : 'OFFLINE'}
+          <span className={`w-2 h-2 rounded-full shrink-0 ${isOnline ? 'bg-green-500' : 'bg-slate-300'}`} />
+          <span className={`text-xs font-medium ${isOnline ? 'text-green-600' : 'text-slate-400'}`}>
+            {isOnline ? 'Live' : 'Offline'}
           </span>
+          {sseConnected && (
+            <span className="text-[10px] text-gray-400 border border-gray-200 rounded px-1.5 py-0.5">
+              streaming · updates every 60s
+            </span>
+          )}
+          {lastUpdate && (
+            <span className="text-[10px] text-gray-400">
+              updated {lastUpdate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
+            </span>
+          )}
         </div>
 
         <span className="text-slate-300">·</span>
@@ -238,14 +683,14 @@ export default function LiveTraffic() {
         )}
         {hasLiveZones && (
           <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-300 text-[10px] font-semibold text-blue-700 flex items-center gap-1">
-            <Activity size={10} className="animate-pulse" /> {zones.length} zones measured
+            <Activity size={10} /> {zones.length} zones
           </span>
         )}
 
         {/* Parking jam count badge */}
         {jamZones.length > 0 && (
-          <span className="px-2.5 py-0.5 rounded-full bg-red-50 border border-red-300 text-[10px] font-bold text-red-700 flex items-center gap-1.5 animate-pulse">
-            🅿 {severeCount > 0 ? `${severeCount} SEVERE` : ''}{severeCount > 0 && jamCount > 0 ? ' · ' : ''}{jamCount > 0 ? `${jamCount} JAM` : ''}{severeCount === 0 && jamCount === 0 ? `${jamZones.length} BUILDING` : ''} — Parking Induced
+          <span className="px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] font-semibold text-red-700 flex items-center gap-1.5">
+            🅿 {severeCount > 0 ? `${severeCount} severe` : ''}{severeCount > 0 && jamCount > 0 ? ' · ' : ''}{jamCount > 0 ? `${jamCount} jam` : ''}{severeCount === 0 && jamCount === 0 ? `${jamZones.length} building` : ''} — parking induced
           </span>
         )}
 
@@ -271,9 +716,18 @@ export default function LiveTraffic() {
 
         {/* ── MAP ───────────────────────────────────────────────────── */}
         <div className="flex-1 relative">
-          <MapContainer center={BENGALURU_CENTER} zoom={12} className="w-full h-full z-0" zoomControl>
+          <MapContainer
+            center={BENGALURU_CENTER}
+            zoom={12}
+            minZoom={10}
+            maxZoom={18}
+            maxBounds={[[12.70, 77.30], [13.25, 77.85]]}
+            maxBoundsViscosity={1.0}
+            className="w-full h-full z-0"
+            zoomControl
+          >
             <TileLayer
-              url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+              url={tileUrl}
               attribution='&copy; <a href="https://www.openstreetmap.org/">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
               maxZoom={19}
             />
@@ -313,7 +767,7 @@ export default function LiveTraffic() {
                   key={z.zone_id}
                   center={[z.lat, z.lng]}
                   radius={isSel ? 270 : 210}
-                  eventHandlers={{ click: () => setSelected(isSel ? null : z.zone_id) }}
+                  eventHandlers={{ click: () => { setSelected(isSel ? null : z.zone_id); setModalZone(z.zone_id) } }}
                   pathOptions={{
                     color,
                     fillColor: color,
@@ -330,8 +784,7 @@ export default function LiveTraffic() {
                   </Tooltip>
                   <Popup closeButton={false}>
                     <div className="text-xs p-1 min-w-[220px]">
-                      <div className="font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full animate-pulse shrink-0" style={{ background: color }} />
+                      <div className="font-semibold text-slate-800 mb-1.5">
                         {z.location}
                       </div>
                       <div className="space-y-0.5 text-slate-600">
@@ -365,7 +818,7 @@ export default function LiveTraffic() {
                 position={[j.lat, j.lng]}
                 icon={makeJamIcon(j.status)}
                 zIndexOffset={600}
-                eventHandlers={{ click: () => setSelected(selected === j.zone_id ? null : j.zone_id) }}
+                eventHandlers={{ click: () => { setSelected(selected === j.zone_id ? null : j.zone_id); setModalZone(j.zone_id) } }}
               >
                 <Tooltip sticky direction="top" offset={[0, -14]}>
                   <div style={{ fontSize: 11 }}>
@@ -444,7 +897,7 @@ export default function LiveTraffic() {
           <div className="shrink-0 flex border-b border-slate-200">
             <button
               onClick={() => setJamTab(false)}
-              className={`flex-1 py-2.5 text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+              className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
                 !jamTab ? 'border-blue-500 text-blue-600 bg-blue-50' : 'border-transparent text-slate-400 hover:text-slate-600'
               }`}
             >
@@ -452,7 +905,7 @@ export default function LiveTraffic() {
             </button>
             <button
               onClick={() => setJamTab(true)}
-              className={`flex-1 py-2.5 text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+              className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
                 jamTab ? 'border-red-500 text-red-600 bg-red-50' : 'border-transparent text-slate-400 hover:text-slate-600'
               }`}
             >
@@ -483,14 +936,14 @@ export default function LiveTraffic() {
                   <div className="px-3 py-2 bg-red-50 border-b border-red-100 flex items-center gap-3 flex-wrap">
                     {severeCount > 0 && (
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
-                        <span className="text-[10px] font-bold text-red-700">{severeCount} SEVERE</span>
+                        <span className="w-2 h-2 rounded-full bg-red-500" />
+                        <span className="text-[10px] font-semibold text-red-700">{severeCount} severe</span>
                       </div>
                     )}
                     {jamCount > 0 && (
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-                        <span className="text-[10px] font-bold text-orange-700">{jamCount} JAM</span>
+                        <span className="w-2 h-2 rounded-full bg-orange-400" />
+                        <span className="text-[10px] font-semibold text-orange-700">{jamCount} jam</span>
                       </div>
                     )}
                     {jamZones.filter(j => j.status === 'BUILDING').length > 0 && (
@@ -513,7 +966,7 @@ export default function LiveTraffic() {
                     return (
                       <button
                         key={j.zone_id}
-                        onClick={() => setSelected(isSel ? null : j.zone_id)}
+                        onClick={() => { setSelected(isSel ? null : j.zone_id); setModalZone(j.zone_id) }}
                         className={`w-full text-left px-3 py-2.5 border-b transition-colors hover:brightness-95 ${bgCls} ${isSel ? 'ring-inset ring-1' : ''}`}
                         style={{ '--tw-ring-color': color + '66' }}
                       >
@@ -526,8 +979,8 @@ export default function LiveTraffic() {
                           <span className="text-[11px] font-bold truncate flex-1" style={{ color }}>
                             {j.location.length > 20 ? j.location.slice(0, 18) + '…' : j.location}
                           </span>
-                          <span className="text-[9px] font-mono shrink-0 font-bold" style={{ color }}>
-                            {j.latest.vc.toFixed(2)}
+                          <span className="text-[10px] font-semibold shrink-0" style={{ color }}>
+                            V/C {j.latest.vc.toFixed(2)}
                           </span>
                         </div>
 
@@ -591,7 +1044,7 @@ export default function LiveTraffic() {
                 </div>
               ) : zones.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full gap-2 text-slate-400">
-                  <Clock size={20} className="text-blue-300 animate-pulse" />
+                  <Clock size={20} className="text-blue-300" />
                   <p className="text-xs">First poll fires ~15s after server start</p>
                 </div>
               ) : (
@@ -606,7 +1059,7 @@ export default function LiveTraffic() {
                   return (
                     <button
                       key={z.zone_id}
-                      onClick={() => setSelected(isSel ? null : z.zone_id)}
+                      onClick={() => { setSelected(isSel ? null : z.zone_id); setModalZone(z.zone_id) }}
                       className={`w-full text-left px-3 py-2.5 border-b border-slate-100 transition-colors hover:bg-slate-50
                         ${isSel ? 'bg-blue-50 border-blue-100' : ''}`}
                     >
@@ -631,7 +1084,7 @@ export default function LiveTraffic() {
                           <div className="h-full rounded-full transition-all duration-700"
                                style={{ width: `${pct}%`, background: color }} />
                         </div>
-                        <span className="text-[9px] font-mono shrink-0 w-10 text-right font-bold" style={{ color }}>
+                        <span className="text-[10px] font-semibold shrink-0 w-10 text-right" style={{ color }}>
                           {vc.toFixed(2)}
                         </span>
                       </div>
@@ -667,6 +1120,16 @@ export default function LiveTraffic() {
           )}
         </div>
       </div>
+
+      {/* Zone map modal */}
+      {modalZoneData && (
+        <ZoneMapModal
+          zone={modalZoneData}
+          hotspot={modalHotspot}
+          jam={modalJam}
+          onClose={() => setModalZone(null)}
+        />
+      )}
     </div>
   )
 }
@@ -676,9 +1139,9 @@ function MapLegend({ hasTileKey, hasJams }) {
   return (
     <div className="leaflet-bottom leaflet-right" style={{ zIndex: 800 }}>
       <div className="leaflet-control bg-white/95 border border-slate-200 rounded-xl shadow-md px-3 py-2.5 m-3 min-w-[165px]">
-        <p className="text-[9px] font-bold text-slate-600 uppercase tracking-widest mb-2 flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse inline-block" />
-          Mappls Live
+        <p className="text-[10px] font-semibold text-slate-500 mb-2 flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-blue-400 inline-block" />
+          Live traffic
         </p>
 
         {hasTileKey && (

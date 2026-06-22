@@ -1,8 +1,10 @@
 """
 Parking Intelligence Dashboard — FastAPI Backend
-Gridlock 2.0 Hackathon by Flipkart
+Vismap Hackathon by Flipkart
 """
 
+import asyncio
+import json
 import os
 import threading
 import time
@@ -12,9 +14,9 @@ from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
-from pipeline import run_full_pipeline, generate_model_predictions
+from pipeline import run_full_pipeline, generate_model_predictions, zone_hourly_forecast
 from config import load_env
 import mapmyindia
 
@@ -36,16 +38,67 @@ _VALIDATE_MIN_INTERVAL_S: int = 30
 _cache: dict = {}
 
 # ── Live congestion polling ───────────────────────────────────────────────────
-# Stores rolling 2-hour history (24 readings at 5-min intervals) per zone_id.
+# Stores rolling 2-hour history per zone_id (120 readings at 1-min intervals).
 _live_cache: dict[int, deque] = {}
-_live_lock  = threading.Lock()
-_POLL_INTERVAL_S = 300   # 5 minutes
+_live_lock   = threading.Lock()
+_POLL_INTERVAL_S = 60    # 1 minute — real-time feel
 _POLL_ZONES      = 10    # top-N hotspots to monitor
-_MAX_HISTORY     = 24    # readings kept per zone  (24 × 5 min = 2 hours)
+_MAX_HISTORY     = 120   # readings kept per zone  (120 × 1 min = 2 hours)
+
+# ── SSE client registry ───────────────────────────────────────────────────────
+_sse_clients: list[asyncio.Queue] = []
+_sse_clients_lock = threading.Lock()
+_event_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _build_live_payload() -> dict:
+    """Build the live-congestion JSON payload (shared by REST + SSE)."""
+    hotspots = _cache.get("hotspots", [])[:_POLL_ZONES]
+    zones = []
+    with _live_lock:
+        for h in hotspots:
+            history = list(_live_cache.get(h["zone_id"], []))
+            latest  = history[-1] if history else None
+            trend   = None
+            if len(history) >= 2:
+                delta = history[-1]["vc"] - history[-2]["vc"]
+                trend = "up" if delta > 0.02 else "down" if delta < -0.02 else "stable"
+            zones.append({
+                "zone_id":        h["zone_id"],
+                "location":       h["police_station"],
+                "severity_label": h["severity_label"],
+                "lat":            h["lat"],
+                "lng":            h["lng"],
+                "latest":         latest,
+                "trend":          trend,
+                "history":        history,
+            })
+    last_poll = next((z["latest"]["ts"] for z in zones if z["latest"]), None)
+    return {
+        "status":          "ok",
+        "polled_zones":    _POLL_ZONES,
+        "poll_interval_s": _POLL_INTERVAL_S,
+        "last_poll":       last_poll,
+        "zones":           zones,
+    }
+
+
+def _notify_sse_clients():
+    """Push fresh live payload to every connected SSE browser tab."""
+    if _event_loop is None:
+        return
+    try:
+        payload = _build_live_payload()
+        with _sse_clients_lock:
+            clients = list(_sse_clients)
+        for q in clients:
+            _event_loop.call_soon_threadsafe(q.put_nowait, payload)
+    except Exception as e:
+        print(f"[sse] notify error: {e}")
 
 
 def _do_poll():
-    """Single poll cycle: query Mappls for top-N zones and store readings."""
+    """Single poll cycle: query Mappls for top-N zones, store readings, push to SSE."""
     if not mapmyindia.has_credentials():
         return
     hotspots = _cache.get("hotspots", [])[:_POLL_ZONES]
@@ -62,17 +115,20 @@ def _do_poll():
             "flow_pcu_hr":    live["measured_flow_pcu_hr"],
             "congestion_pct": live["live_congestion_pct"],
             "delay_s":        live["mean_delay_s"],
+            "direction":      live.get("direction"),
         }
         with _live_lock:
             if h["zone_id"] not in _live_cache:
                 _live_cache[h["zone_id"]] = deque(maxlen=_MAX_HISTORY)
             _live_cache[h["zone_id"]].append(reading)
         time.sleep(1.2)   # gentle pacing between Mappls calls
+    # Push completed poll to all SSE subscribers
+    _notify_sse_clients()
 
 
 def _poll_loop():
-    """Daemon thread: immediate first poll then every 5 minutes."""
-    time.sleep(15)        # let pipeline finish settling
+    """Daemon thread: first poll after 15 s, then every minute."""
+    time.sleep(15)
     while True:
         try:
             _do_poll()
@@ -83,9 +139,10 @@ def _poll_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _event_loop
+    _event_loop = asyncio.get_event_loop()
     result = run_full_pipeline()
     _cache.update(result)
-    # Start background live-congestion polling thread
     t = threading.Thread(target=_poll_loop, daemon=True, name="live-poll")
     t.start()
     yield
@@ -161,48 +218,60 @@ def validate_congestion(
 @app.get("/live-congestion")
 def live_congestion():
     """
-    Auto-polled live congestion readings for the top-10 hotspot zones.
-    Background thread hits Mappls route_adv every 5 minutes and stores
-    a rolling 2-hour history (V/C, PCU/hr, congestion %, delay) per zone.
+    Snapshot of the current live congestion readings (REST fallback).
+    The preferred real-time path is GET /live-stream (SSE).
     """
     if not mapmyindia.has_credentials():
         return {"status": "credentials_required", "zones": [], "poll_interval_s": _POLL_INTERVAL_S}
+    return _build_live_payload()
 
-    hotspots = _cache.get("hotspots", [])[:_POLL_ZONES]
-    zones = []
-    with _live_lock:
-        for h in hotspots:
-            history = list(_live_cache.get(h["zone_id"], []))
-            latest  = history[-1] if history else None
-            # trend: compare latest vs reading 2 steps back
-            trend = None
-            if len(history) >= 2:
-                delta = history[-1]["vc"] - history[-2]["vc"]
-                trend = "up" if delta > 0.02 else "down" if delta < -0.02 else "stable"
-            zones.append({
-                "zone_id":        h["zone_id"],
-                "location":       h["police_station"],
-                "severity_label": h["severity_label"],
-                "lat":            h["lat"],
-                "lng":            h["lng"],
-                "latest":         latest,
-                "trend":          trend,
-                "history":        history,
-            })
 
-    last_poll = None
-    for z in zones:
-        if z["latest"]:
-            last_poll = z["latest"]["ts"]
-            break
+@app.get("/live-stream")
+async def live_stream(request: Request):
+    """
+    Server-Sent Events endpoint — browser subscribes once and receives a push
+    message after every Mappls poll (every 60 s). Heartbeat every 30 s keeps
+    the connection alive through proxies.
+    """
+    if not mapmyindia.has_credentials():
+        # Return a single event then close — frontend will fall back to polling
+        async def no_creds():
+            yield f"data: {json.dumps({'status': 'credentials_required', 'zones': []})}\n\n"
+        return StreamingResponse(no_creds(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    return {
-        "status":          "ok",
-        "polled_zones":    _POLL_ZONES,
-        "poll_interval_s": _POLL_INTERVAL_S,
-        "last_poll":       last_poll,
-        "zones":           zones,
-    }
+    queue: asyncio.Queue = asyncio.Queue()
+    with _sse_clients_lock:
+        _sse_clients.append(queue)
+
+    async def generator():
+        try:
+            # Send current state immediately so the browser shows data on connect
+            yield f"data: {json.dumps(_build_live_payload())}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=30)
+                    yield f"data: {json.dumps(payload)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": heartbeat\n\n"   # keep proxy alive
+        finally:
+            with _sse_clients_lock:
+                try:
+                    _sse_clients.remove(queue)
+                except ValueError:
+                    pass
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control":    "no-cache",
+            "Connection":       "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/anomalies")
@@ -247,6 +316,44 @@ def get_hotspot_detail(zone_id: int):
         if h["zone_id"] == zone_id:
             return h
     raise HTTPException(status_code=404, detail="Zone not found")
+
+
+@app.get("/zone-live-detail/{zone_id}")
+def zone_live_detail(zone_id: int):
+    """
+    Live V/C history + per-hour RF forecast for one zone.
+    Powers the zone detail modal — live traffic proof + AI prediction strip.
+    """
+    hotspot = next((h for h in _cache.get("hotspots", []) if h["zone_id"] == zone_id), None)
+    if hotspot is None:
+        raise HTTPException(status_code=404, detail="Zone not found")
+
+    with _live_lock:
+        history = list(_live_cache.get(zone_id, []))
+
+    model       = _cache.get("model")
+    zone_volume = _cache.get("zone_volume")
+    forecast    = []
+    if model and zone_volume:
+        now     = datetime.now()
+        forecast = zone_hourly_forecast(
+            model, zone_id, zone_volume, now.hour, now.weekday(), horizon=6
+        )
+
+    return {
+        "zone_id":         zone_id,
+        "location":        hotspot["police_station"],
+        "lat":             hotspot["lat"],
+        "lng":             hotspot["lng"],
+        "severity":        hotspot["severity"],
+        "severity_label":  hotspot["severity_label"],
+        "los_grade":       hotspot.get("los_grade"),
+        "capacity_reduction_pct": hotspot.get("capacity_reduction_pct"),
+        "area_type":       hotspot.get("area_type"),
+        "live_history":    history,
+        "latest_live":     history[-1] if history else None,
+        "hourly_forecast": forecast,
+    }
 
 
 @app.get("/heatmap")

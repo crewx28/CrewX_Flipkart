@@ -9,7 +9,7 @@ export default function SeverityBadge({ label, size = 'sm' }) {
   const cls = MAP[label] || 'bg-slate-100 text-slate-600 border-slate-300'
   const sz  = size === 'lg' ? 'px-3 py-1 text-xs' : 'px-2 py-0.5 text-[10px]'
   return (
-    <span className={`border rounded-full font-bold tracking-wide ${cls} ${sz}`}>
+    <span className={`border rounded-md font-semibold ${cls} ${sz}`}>
       {label}
     </span>
   )

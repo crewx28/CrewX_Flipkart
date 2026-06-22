@@ -1,4 +1,4 @@
-"""Generate the Gridlock 2.0 pitch deck as a .pptx (dark themed, 15 slides)."""
+"""Generate the Vismap pitch deck as a .pptx (dark themed, 15 slides)."""
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -101,8 +101,8 @@ b = box(s, 0.92, 0.7, 0.85, 0.85, fill=BLUE); b.adjustments[0] = 0.25
 text(s, 0.92, 0.7, 0.85, 0.85, [[("🚦", 30, TXT, True)]],
      align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 text(s, 1.95, 0.72, 6, 0.9,
-     [[("GRIDLOCK 2.0", 18, TXT, True)], [("PARKING INTELLIGENCE", 11, BLUE, True)]])
-text(s, 0.92, 1.95, 11, 0.4, [[("FLIPKART HACKATHON · GRIDLOCK 2.0", 13, BLUE, True)]])
+     [[("VISMAP", 18, TXT, True)], [("PARKING INTELLIGENCE", 11, BLUE, True)]])
+text(s, 0.92, 1.95, 11, 0.4, [[("FLIPKART HACKATHON · VISMAP", 13, BLUE, True)]])
 text(s, 0.9, 2.5, 11.5, 2.0,
      [[("AI Parking Intelligence for", 46, TXT, True)],
       [("Bengaluru's Traffic", 46, BLUE, True)]], sp_after=2)
@@ -491,7 +491,7 @@ b = box(s, 0.92, 0.7, 0.85, 0.85, fill=BLUE); b.adjustments[0] = 0.25
 text(s, 0.92, 0.7, 0.85, 0.85, [[("🚦", 30, TXT, True)]],
      align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 text(s, 1.95, 0.72, 6, 0.9,
-     [[("GRIDLOCK 2.0", 18, TXT, True)], [("PARKING INTELLIGENCE", 11, BLUE, True)]])
+     [[("VISMAP", 18, TXT, True)], [("PARKING INTELLIGENCE", 11, BLUE, True)]])
 text(s, 0.9, 2.2, 11.6, 1.8,
      [[("Reactive patrolling →", 42, TXT, True)],
       [("targeted, AI-driven enforcement.", 42, BLUE, True)]], sp_after=2)
@@ -513,6 +513,6 @@ text(s, 0.92, 6.2, 11.4, 0.7,
 
 
 # ── save ──────────────────────────────────────────────────────────────────────
-out = "Gridlock2.0_Pitch.pptx"
+out = "Vismap_Pitch.pptx"
 prs.save(out)
 print(f"saved {out}  ({len(prs.slides._sldIdLst)} slides)")

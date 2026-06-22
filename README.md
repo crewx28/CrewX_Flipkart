@@ -1,6 +1,6 @@
-# Gridlock 2.0 — AI Parking Intelligence Dashboard
+# Vismap — AI Parking Intelligence Dashboard
 
-> **Flipkart Hackathon · Gridlock 2.0**  
+> **Flipkart Hackathon · Vismap**  
 > Problem: *Poor Visibility on Parking-Induced Congestion in Bengaluru*  
 > Coverage: **97% of problem statement requirements**
 

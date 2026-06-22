@@ -116,7 +116,7 @@ export default function Analytics() {
           <StatCard icon={ThermometerSun}label="LOS D/E Zones"      value={hs.filter(h=>['D','E','F'].includes(h.los_grade)).length} sub="severe congestion" accent="orange" />
           <StatCard icon={DollarSign}    label="Weekly Loss"        value={formatCurrency(total_weekly_loss)} sub="congestion cost"   accent="yellow" />
           <StatCard icon={DollarSign}    label="Monthly Loss"       value={formatCurrency(total_monthly_loss)} sub="across all zones"  accent="orange" />
-          <StatCard icon={TrendingUp}    label="AI Coverage"        value={`${efficiency_optimized}%`}   sub={`vs ${efficiency_baseline}% baseline`} accent="green" />
+          <StatCard icon={TrendingUp}    label="Predicted coverage" value={`${efficiency_optimized}%`}   sub={`vs ${efficiency_baseline}% baseline`} accent="green" />
         </div>
 
         {/* Row 1 */}
@@ -282,8 +282,8 @@ export default function Analytics() {
           </ChartCard>
         </div>
 
-        {/* Row 3.5: Hotspot attribution by area type */}
-        <ChartCard title="Hotspot Attribution — Why Zones Choke" icon={<Activity size={15} className="text-sky-500" />}
+        {/* Row 3.5: Spillover parking sources */}
+        <ChartCard title="Spillover Parking Sources — Metro · Commercial · Event Venues" icon={<Activity size={15} className="text-sky-500" />}
                    badge="POI Geo-tagging">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
             <ResponsiveContainer width="100%" height={200}>
@@ -314,6 +314,54 @@ export default function Analytics() {
               })}
             </div>
           </div>
+        </ChartCard>
+
+        {/* Row 3.6: Violation → Traffic Impact Chain */}
+        <ChartCard title="Illegal Parking → Traffic Impact Chain" icon={<ThermometerSun size={15} className="text-orange-500" />}
+                   badge="HCM Engineering">
+          <p className="text-[11px] text-slate-400 mb-3">
+            Each violation type is assigned a BPR congestion multiplier based on how severely it chokes the carriageway.
+            This quantifies the direct impact on traffic flow — converting a parking record into a Level of Service grade.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-100">
+                  <th className="text-left text-slate-400 pb-2 font-medium pr-4">Illegal Parking Type</th>
+                  <th className="text-center text-slate-400 pb-2 font-medium px-3">Congestion ×</th>
+                  <th className="text-left text-slate-400 pb-2 font-medium px-3">Carriageway Impact</th>
+                  <th className="text-center text-slate-400 pb-2 font-medium pl-3">LOS Risk</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-50">
+                {[
+                  { type: 'Double Parking',                  mult: 3.0, impact: 'Full lane blocked — effective 1-lane road', los: 'F', c: '#991b1b' },
+                  { type: 'Near Traffic Light / Zebra Cross', mult: 2.8, impact: 'Queue spillback, intersection blockage',   los: 'E', c: '#dc2626' },
+                  { type: 'Near Road Crossing',              mult: 2.5, impact: 'Pedestrian conflict + lane narrowing',      los: 'E', c: '#dc2626' },
+                  { type: 'Opposite Parked Vehicle',         mult: 2.2, impact: 'Effective 1-lane choke (head-on risk)',     los: 'D', c: '#ea580c' },
+                  { type: 'Parking on Main Road / Arterial', mult: 2.0, impact: 'Arterial narrowing, reduced throughput',   los: 'D', c: '#ea580c' },
+                  { type: 'Near Bus Stop / School / Hospital',mult:1.8, impact: 'Mixed-mode conflict, emergency access risk',los:'C', c: '#ca8a04' },
+                  { type: 'Wrong / Footpath Parking',        mult: 1.4, impact: 'Pedestrian displaced to carriageway',      los: 'C', c: '#ca8a04' },
+                ].map(({ type, mult, impact, los, c }) => (
+                  <tr key={type} className="hover:bg-slate-50 transition-colors">
+                    <td className="py-2.5 text-slate-600 pr-4 font-medium">{type}</td>
+                    <td className="py-2.5 text-center">
+                      <span className="font-bold text-sm" style={{ color: c }}>{mult}×</span>
+                    </td>
+                    <td className="py-2.5 text-slate-400 px-3">{impact}</td>
+                    <td className="py-2.5 text-center">
+                      <span className="font-bold px-2 py-0.5 rounded text-[10px]"
+                        style={{ color: c, background: c + '18' }}>LOS {los}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[10px] text-slate-400 mt-3 border-t border-slate-100 pt-2">
+            Source: HCM traffic engineering · Bengaluru urban arterial capacity 1,800 PCU/hr ·
+            BPR formula: t/t₀ = 1 + 0.15 × (V/C)⁴ → capacity_reduction_pct = min(75, 15 + (avg_mult − 1) × 28)
+          </p>
         </ChartCard>
 
         {/* Row 4 */}
@@ -386,10 +434,10 @@ export default function Analytics() {
             <div className="space-y-4 py-1">
               <ImpactMeter label="Weekly city-wide loss"   value={total_weekly_loss}                    color="#EAB308" max={total_monthly_loss} />
               <ImpactMeter label="Monthly city-wide loss"  value={total_monthly_loss}                   color="#F97316" max={total_monthly_loss} />
-              <ImpactMeter label="Recoverable with AI plan" value={Math.round(total_monthly_loss*0.6)} color="#22C55E" max={total_monthly_loss} />
+              <ImpactMeter label="Recoverable with targeted enforcement" value={Math.round(total_monthly_loss*0.6)} color="#22C55E" max={total_monthly_loss} />
             </div>
             <div className="mt-4 rounded-xl bg-green-50 border border-green-200 p-3 text-center">
-              <p className="text-xs text-green-600 font-semibold">With AI enforcement, recover up to</p>
+              <p className="text-xs text-green-600 font-semibold">With predictive enforcement, recover up to</p>
               <p className="text-2xl font-bold text-green-700 mt-0.5">{formatCurrency(Math.round(total_monthly_loss*0.6))}</p>
               <p className="text-xs text-slate-400 mt-0.5">per month in economic productivity</p>
             </div>

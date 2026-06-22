@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================="
-echo "  Gridlock 2.0 — Parking Intelligence"
+echo "  Vismap — Parking Intelligence"
 echo "========================================="
 
 # Backend

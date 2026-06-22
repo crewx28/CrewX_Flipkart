@@ -10,6 +10,8 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
+        timeout: 0,       // keep SSE connections alive indefinitely
+        proxyTimeout: 0,
       },
     },
   },

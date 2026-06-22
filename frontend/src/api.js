@@ -19,6 +19,7 @@ export const api = {
   anomalies: () => get('/anomalies'),
   validateCongestion: (limit = 8) => get(`/validate-congestion?limit=${limit}`),
   liveCongestion: () => get('/live-congestion'),
+  zoneLiveDetail: (id) => get(`/zone-live-detail/${id}`),
   modelInfo: () => get('/model-info'),
   health: () => get('/health'),
 }

@@ -1,8 +1,8 @@
-# Gridlock 2.0 — Parking Intelligence Dashboard
+# Vismap — Parking Intelligence Dashboard
 
 ## Project context
 
-Hackathon submission for **Gridlock 2.0 by Flipkart**. Solves "Poor Visibility on Parking-Induced Congestion" in Bengaluru using real police violation data (298,450 records, Nov 2023–Apr 2024).
+Hackathon submission for **Vismap by Flipkart**. Solves "Poor Visibility on Parking-Induced Congestion" in Bengaluru using real police violation data (298,450 records, Nov 2023–Apr 2024).
 
 Dataset file: `jan to may police violation_anonymized791b166.csv` — must sit at the repo root. Never commit it.
 
