@@ -11,7 +11,7 @@ export default function StatCard({ icon: Icon, label, value, sub, accent = 'blue
   const cls = accentMap[accent] || accentMap.blue
 
   return (
-    <div className="card p-4 flex items-start gap-3 hover:border-slate-600 transition-colors">
+    <div className="card p-4 flex items-start gap-3 hover:border-slate-300 transition-colors">
       {Icon && (
         <div className={`p-2 rounded-lg ${cls} shrink-0`}>
           <Icon size={20} />
@@ -19,7 +19,7 @@ export default function StatCard({ icon: Icon, label, value, sub, accent = 'blue
       )}
       <div className="min-w-0">
         <p className="text-xs text-slate-500 uppercase tracking-wide">{label}</p>
-        <p className="text-xl font-bold text-slate-100 mt-0.5 truncate">{value}</p>
+        <p className="text-xl font-bold text-slate-800 mt-0.5 truncate">{value}</p>
         {sub && <p className="text-xs text-slate-500 mt-0.5">{sub}</p>}
         {trend && (
           <p className={`text-xs mt-0.5 font-medium ${trend > 0 ? 'text-red-400' : 'text-green-400'}`}>

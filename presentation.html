@@ -111,9 +111,10 @@
     <p class="sub">Turning <b class="accent-blue">298,450</b> real police violation records into proactive, data-driven enforcement — detecting hotspots, quantifying congestion, and forecasting the next surge.</p>
     <div class="flow" style="margin-top:42px">
       <span class="pill">🗺️ Live Command Map</span>
+      <span class="pill" style="border-color:#dc2626;background:#1a0808;color:#f87171">🅿 Parking Jam Detection</span>
       <span class="pill">🤖 RandomForest Forecast</span>
       <span class="pill">📊 Congestion Economics</span>
-      <span class="pill be">✅ Mappls Ground-Truth</span>
+      <span class="pill be">✅ Mappls Live V/C BPR</span>
     </div>
   </section>
 
@@ -140,6 +141,93 @@
       <div class="card bg"><div class="n accent-green">0.92</div><div class="l">RandomForest forecast R² — real ML, not rules</div></div>
       <div class="card bo"><div class="n accent-orange">LOS A–F</div><div class="l">Traffic-engineering congestion grade per zone</div></div>
       <div class="card be"><div class="n accent-emerald">~80%</div><div class="l">Hotspots confirmed by live Mappls traffic</div></div>
+    </div>
+  </section>
+
+  <!-- 3b UNIQUE — 6 things no other team did -->
+  <section class="slide">
+    <div class="kicker">What Makes Us Different</div>
+    <h2>6 Things No Other Team Did</h2>
+    <div class="grid g3" style="margin-top:24px">
+
+      <div class="card" style="border-left:3px solid var(--cyan);position:relative">
+        <div style="position:absolute;top:14px;right:16px;font-size:28px;opacity:.18">①</div>
+        <h3 class="accent-cyan" style="margin-bottom:8px">BPR Flow Measurement</h3>
+        <p>We don't compute a "congestion score." We <b>invert the Bureau of Public Roads formula</b> on live Mappls travel times to derive actual <b>PCU/hr</b> — the same unit a traffic engineer would publish.</p>
+        <p style="margin-top:8px;font-size:13px;color:var(--dim);font-family:monospace">V/C = ((t/t₀ − 1) / 0.15)^0.25</p>
+      </div>
+
+      <div class="card" style="border-left:3px solid #dc2626;position:relative">
+        <div style="position:absolute;top:14px;right:16px;font-size:28px;opacity:.18">②</div>
+        <h3 style="color:#f87171;margin-bottom:8px">🅿 Dual-Source Jam Proof</h3>
+        <p>A jam is flagged only when <b>two independent signals agree</b> simultaneously — historical parking severity (298k records) AND live Mappls V/C. One source alone is not enough.</p>
+      </div>
+
+      <div class="card" style="border-left:3px solid var(--violet);position:relative">
+        <div style="position:absolute;top:14px;right:16px;font-size:28px;opacity:.18">③</div>
+        <h3 class="accent-violet" style="margin-bottom:8px">N-S + E-W Dual Axis</h3>
+        <p>Mappls is queried in <b>two perpendicular directions</b> per zone — worst direction wins. Parking blocks whichever road it sits on; a single measurement misses 50% of layouts.</p>
+      </div>
+
+      <div class="card" style="border-left:3px solid var(--yellow);position:relative">
+        <div style="position:absolute;top:14px;right:16px;font-size:28px;opacity:.18">④</div>
+        <h3 class="accent-yellow" style="margin-bottom:8px">Real Traffic Engineering</h3>
+        <p>Every metric has a citation: <b>HCM</b> for LOS grades, <b>1,800 PCU/hr</b> Bengaluru arterial capacity, <b>BPR 1964</b> volume-delay, <b>person-hours lost</b> = flow × delay. Not invented scores.</p>
+      </div>
+
+      <div class="card" style="border-left:3px solid var(--blue);position:relative">
+        <div style="position:absolute;top:14px;right:16px;font-size:28px;opacity:.18">⑤</div>
+        <h3 class="accent-blue" style="margin-bottom:8px">Live 2-Hr Rolling History</h3>
+        <p>A daemon thread polls Mappls every <b>5 minutes</b> and stores a rolling 2-hour time-series per zone — making sparklines real, not decorative. Watch congestion build and decay through the day.</p>
+      </div>
+
+      <div class="card" style="border-left:3px solid var(--fuchsia);position:relative">
+        <div style="position:absolute;top:14px;right:16px;font-size:28px;opacity:.18">⑥</div>
+        <h3 class="accent-fuchsia" style="margin-bottom:8px">Residual Anomaly Detection</h3>
+        <p>Anomaly zones are <b>NOT just the highest-severity zones</b> — they are where <b>reality deviates from what the AI predicted</b>. RandomForest residual z-scores catch unexpected events the model couldn't anticipate.</p>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- 3c UNIQUE — the one-sentence proof -->
+  <section class="slide">
+    <div class="kicker">The Core Innovation</div>
+    <h2>We Measure. Everyone Else Scores.</h2>
+    <p class="sub" style="max-width:72ch">Most dashboards assign an arbitrary "parking impact score." We produce a number in <b>engineering units</b> — PCU/hr — derived from live probe-vehicle travel times, cross-validated against a known traffic-flow formula.</p>
+
+    <div style="margin-top:40px;display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:0;align-items:center">
+
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;text-align:center">
+        <div style="font-size:34px;margin-bottom:10px">📋</div>
+        <div style="font-weight:700;font-size:16px;margin-bottom:6px">298K Records</div>
+        <div style="color:var(--dim);font-size:13px">Historical parking severity<br>per zone (0–100 score)</div>
+      </div>
+
+      <div style="font-size:28px;color:var(--dim);text-align:center;padding:0 8px">+</div>
+
+      <div style="background:var(--panel);border:1px solid #1d4ed8;border-radius:14px;padding:22px;text-align:center">
+        <div style="font-size:34px;margin-bottom:10px">🛣️</div>
+        <div style="font-weight:700;font-size:16px;margin-bottom:6px;color:var(--cyan)">Mappls route_adv</div>
+        <div style="color:var(--dim);font-size:13px">Live probe-vehicle<br>travel time (N-S + E-W)</div>
+      </div>
+
+      <div style="font-size:28px;color:var(--dim);text-align:center;padding:0 8px">→</div>
+
+      <div style="background:#0f1f0f;border:1px solid #166534;border-radius:14px;padding:22px;text-align:center">
+        <div style="font-size:34px;margin-bottom:10px">📐</div>
+        <div style="font-weight:700;font-size:16px;margin-bottom:6px;color:var(--green)">PCU/hr · V/C · LOS</div>
+        <div style="color:var(--dim);font-size:13px">Engineering units.<br>Challenge a traffic engineer.</div>
+      </div>
+
+    </div>
+
+    <div style="margin-top:36px;background:#0a1628;border:1px solid #1e3a5f;border-radius:14px;padding:20px 28px">
+      <p style="font-size:18px;line-height:1.6;color:var(--txt)">
+        <span style="color:var(--cyan);font-weight:700">"The only submission that doesn't just detect parking hotspots — it measures,</span>
+        in real-time and in engineering units, <b>how many PCU/hr</b> those hotspots are blocking,
+        then <span style="color:var(--emerald);font-weight:700">proves it</span> by comparing BPR-derived model estimates against live Mappls probe-vehicle data."
+      </p>
     </div>
   </section>
 
@@ -233,13 +321,44 @@
   <!-- 9 SCREENS -->
   <section class="slide">
     <div class="kicker">The Dashboard</div>
-    <h2>Three Operational Screens</h2>
-    <div class="grid g3">
-      <div class="card bl"><h3 class="accent-blue">Live Command</h3><p>Dual heatmap, numbered glowing hotspots, congestion radius circles, anomaly watch, live traffic overlay & validation.</p></div>
+    <h2>Four Operational Tabs</h2>
+    <div class="grid g4">
+      <div class="card bl"><h3 class="accent-blue">Live Command</h3><p>Dual heatmap, numbered hotspot markers, congestion circles, live V/C overlay, anomaly watch, RF predictions.</p></div>
+      <div class="card" style="border-left:3px solid #dc2626"><h3 style="color:#dc2626">🅿 Live Traffic</h3><p>Mappls traffic tile heatmap + BPR V/C circles + real-time <b>Parking Jam detection</b> (SEVERE/JAM/BUILDING).</p></div>
       <div class="card bg"><h3 class="accent-green">Enforcement Planner</h3><p>Ranked patrol missions with deploy times, LOS/PCU per mission, acknowledge workflow & efficiency score.</p></div>
       <div class="card bv"><h3 class="accent-violet">Analytics</h3><p>LOS distribution, capacity loss by zone, hourly/weekly trends, area-type attribution & economic impact.</p></div>
     </div>
-    <p class="sub" style="margin-top:30px">Live IST clock · auto-refresh every 60s · dark tactical UI built for a control room.</p>
+    <p class="sub" style="margin-top:30px">Live IST clock · 60s auto-refresh · Mappls real-time layer · all data traceable to the 298k-record CSV.</p>
+  </section>
+
+  <!-- 9b LIVE JAM -->
+  <section class="slide">
+    <div class="kicker">New · Live Mappls Integration</div>
+    <h2>Parking-Induced Jam Detection</h2>
+    <p class="sub">The Live Traffic tab cross-references two data sources in real time to detect active parking jams — not predicted, but <b>confirmed right now</b>.</p>
+    <div class="grid g3" style="margin-top:28px">
+      <div class="card">
+        <h3 style="color:#94a3b8;margin-bottom:10px">Input 1 — Historical</h3>
+        <p>Parking violation severity score (0–100) from 298k police records. Knows which zones historically have the worst illegal parking.</p>
+      </div>
+      <div class="card" style="border:1px solid #334155;background:#111827;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px">
+        <div style="font-size:32px">🅿</div>
+        <div style="font-size:13px;color:#94a3b8;text-align:center;line-height:1.5">
+          <b style="color:#dc2626">SEVERE</b> V/C ≥ 0.7 + sev ≥ 65<br>
+          <b style="color:#ea580c">JAM</b> V/C ≥ 0.5 + sev ≥ 45<br>
+          <b style="color:#ca8a04">BUILDING</b> V/C ≥ 0.35
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="color:#94a3b8;margin-bottom:10px">Input 2 — Live Mappls</h3>
+        <p>route_adv N-S + E-W BPR measurement every 5 minutes. V/C ratio confirms whether those zones are actually congested <i>right now</i>.</p>
+      </div>
+    </div>
+    <div class="stat-row" style="margin-top:28px">
+      <div class="stat"><div class="v" style="color:#dc2626">V/C</div><div class="k">BPR-derived: ((t/t₀−1)/0.15)^0.25</div></div>
+      <div class="stat"><div class="v accent-blue">5 min</div><div class="k">background poll interval (daemon thread)</div></div>
+      <div class="stat"><div class="v accent-emerald">2 hr</div><div class="k">rolling history per zone (sparkline trend)</div></div>
+    </div>
   </section>
 
   <!-- 10 TECH -->
@@ -288,6 +407,7 @@
       <span class="pill bl">87 hotspots</span>
       <span class="pill bg">R²=0.92 forecast</span>
       <span class="pill be">80% live-validated</span>
+      <span class="pill" style="border-color:#dc2626;background:#1a0808;color:#f87171">🅿 Live Jam Detection</span>
     </div>
     <p class="sub" style="margin-top:38px;font-size:24px"><b>Thank you.</b> <span class="muted">Demo: <code>bash start.sh</code> → localhost:5173</span></p>
   </section>

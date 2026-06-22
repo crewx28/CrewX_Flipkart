@@ -18,6 +18,7 @@ export const api = {
   eventZones: () => get('/event-zones'),
   anomalies: () => get('/anomalies'),
   validateCongestion: (limit = 8) => get(`/validate-congestion?limit=${limit}`),
+  liveCongestion: () => get('/live-congestion'),
   modelInfo: () => get('/model-info'),
   health: () => get('/health'),
 }
@@ -25,19 +26,19 @@ export const api = {
 // Road-context → styling
 export function roadContextStyle(ctx) {
   switch (ctx) {
-    case 'Intersection / Signal':  return { bg: 'bg-red-500/15 text-red-300 border-red-500/30', short: 'INTERSECTION' }
-    case 'Arterial / Main Road':   return { bg: 'bg-amber-500/15 text-amber-300 border-amber-500/30', short: 'ARTERIAL' }
-    default:                       return { bg: 'bg-slate-500/15 text-slate-400 border-slate-500/30', short: 'MID-BLOCK' }
+    case 'Intersection / Signal':  return { bg: 'bg-red-100 text-red-700 border-red-300', short: 'INTERSECTION' }
+    case 'Arterial / Main Road':   return { bg: 'bg-amber-100 text-amber-700 border-amber-300', short: 'ARTERIAL' }
+    default:                       return { bg: 'bg-slate-100 text-slate-600 border-slate-300', short: 'MID-BLOCK' }
   }
 }
 
 // Area-type → colour / icon styling
 export function areaTypeStyle(type) {
   switch (type) {
-    case 'Metro Spillover': return { color: '#38bdf8', bg: 'bg-sky-500/15 text-sky-300 border-sky-500/30', short: 'METRO' }
-    case 'Commercial Area': return { color: '#a78bfa', bg: 'bg-violet-500/15 text-violet-300 border-violet-500/30', short: 'COMMERCIAL' }
-    case 'Event Venue':     return { color: '#fb7185', bg: 'bg-rose-500/15 text-rose-300 border-rose-500/30', short: 'EVENT' }
-    default:                return { color: '#94a3b8', bg: 'bg-slate-500/15 text-slate-400 border-slate-500/30', short: 'RESIDENTIAL' }
+    case 'Metro Spillover': return { color: '#0284c7', bg: 'bg-sky-100 text-sky-700 border-sky-300', short: 'METRO' }
+    case 'Commercial Area': return { color: '#7c3aed', bg: 'bg-violet-100 text-violet-700 border-violet-300', short: 'COMMERCIAL' }
+    case 'Event Venue':     return { color: '#e11d48', bg: 'bg-rose-100 text-rose-700 border-rose-300', short: 'EVENT' }
+    default:                return { color: '#64748b', bg: 'bg-slate-100 text-slate-600 border-slate-300', short: 'RESIDENTIAL' }
   }
 }
 
@@ -53,11 +54,11 @@ export function severityColor(label) {
 
 export function severityBg(label) {
   switch (label) {
-    case 'Critical': return 'bg-red-500/20 text-red-400 border-red-500/30'
-    case 'High':     return 'bg-orange-500/20 text-orange-400 border-orange-500/30'
-    case 'Medium':   return 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30'
-    case 'Low':      return 'bg-green-500/20 text-green-400 border-green-500/30'
-    default:         return 'bg-slate-500/20 text-slate-400 border-slate-500/30'
+    case 'Critical': return 'bg-red-100 text-red-700 border-red-300'
+    case 'High':     return 'bg-orange-100 text-orange-700 border-orange-300'
+    case 'Medium':   return 'bg-yellow-100 text-yellow-700 border-yellow-300'
+    case 'Low':      return 'bg-green-100 text-green-700 border-green-300'
+    default:         return 'bg-slate-100 text-slate-600 border-slate-300'
   }
 }
 

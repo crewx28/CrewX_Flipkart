@@ -13,23 +13,27 @@ Dataset file: `jan to may police violation_anonymized791b166.csv` — must sit a
 ```
 Flipkart_Hackathon/
 ├── backend/
-│   ├── pipeline.py      # All ML: loading, DBSCAN clustering, scoring, congestion model
-│   └── main.py          # FastAPI: lifespan cache, 8 API endpoints
+│   ├── pipeline.py       # All ML: loading, DBSCAN, scoring, congestion model
+│   ├── main.py           # FastAPI: lifespan cache, 14 endpoints, security
+│   ├── mapmyindia.py     # Mappls OAuth2 + route_adv dual-axis BPR measurement
+│   └── config.py         # stdlib .env loader
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx              # Shell: nav, KPI header, live IST clock, auto-refresh
-│   │   ├── api.js               # All fetch calls (BASE_URL = localhost:8000)
+│   │   ├── App.jsx                  # Shell: 4-tab nav, KPI header, IST clock
+│   │   ├── api.js                   # Fetch helpers + styling utilities
 │   │   ├── pages/
-│   │   │   ├── CommandView.jsx  # Map + heatmap + hotspot panel (most complex)
-│   │   │   ├── Analytics.jsx    # Charts: LOS, capacity, trends
-│   │   │   └── Enforcement.jsx  # Patrol mission cards
+│   │   │   ├── CommandView.jsx      # Map + heatmap + hotspot panel (most complex)
+│   │   │   ├── LiveTraffic.jsx      # /live tab: Mappls heatmap + parking jam detection
+│   │   │   ├── Analytics.jsx        # Charts: LOS, capacity, trends
+│   │   │   └── Enforcement.jsx      # Patrol mission cards
 │   │   └── components/
 │   │       ├── StatCard.jsx
 │   │       ├── SeverityBadge.jsx
 │   │       ├── LoadingSpinner.jsx
 │   │       └── HeatmapLayer.jsx
 │   └── package.json
-├── start.sh             # Launches both servers
+├── start.sh              # Launches both servers (waits for /health)
+├── presentation.html     # Self-contained pitch deck
 └── CLAUDE.md
 ```
 
@@ -57,12 +61,6 @@ uvicorn main:app --port 8000
 cd frontend
 npm install
 npm run dev
-```
-
-Build frontend for production:
-```bash
-cd frontend
-npm run build      # outputs to frontend/dist/
 ```
 
 ---
@@ -106,80 +104,160 @@ NO PARKING                               1.0   # baseline
 
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/health` | Returns hotspot count + violation count |
-| GET | `/hotspots?limit=N` | All zones sorted by severity |
+| GET | `/health` | Returns hotspot count + violation count + model R² |
+| GET | `/hotspots?limit=N` | All zones sorted by severity; `limit` capped 1–200 |
 | GET | `/hotspots/{zone_id}` | Single zone detail |
-| GET | `/heatmap?hour=-1&sample=8000` | Violation density heatmap points; hour=-1 = all hours |
-| GET | `/congestion-heatmap?sample=8000` | Congestion-weighted heatmap (vehicle_weight × mult) |
-| GET | `/enforcement-plan` | Patrol schedule with `is_upcoming`/`is_active` flags relative to `datetime.now()` |
-| GET | `/analytics` | Aggregated charts data (weekly trend, violation types, hourly dist) |
-| GET | `/predictions` | **ML forecast** — RandomForest predicts next surge per zone within 6 hrs, with `risk_probability` (0–1) |
+| GET | `/heatmap?hour=-1&sample=8000` | Violation density; hour validated −1 to 23; sample 100–15000 |
+| GET | `/congestion-heatmap?sample=8000` | Congestion-weighted heatmap; sample 100–15000 |
+| GET | `/enforcement-plan` | Patrol schedule with `is_upcoming`/`is_active` flags |
+| GET | `/analytics` | Aggregated charts data |
+| GET | `/predictions` | RandomForest next-surge per zone, 6-hr horizon |
 | GET | `/model-info` | Trained model metadata: R², MAE, feature importances |
-| GET | `/event-zones` | Event venues + spillover risk from nearby hotspots |
-| GET | `/anomalies` | Zones whose real violations spike far above the AI forecast (residual z-score) |
-| GET | `/summary` | KPI counts (critical, high, anomaly, weekly loss, patrol missions) |
-
-All data is cached from the startup pipeline run. Only `/enforcement-plan` and `/predictions` use `datetime.now()` for time-relative fields.
+| GET | `/event-zones` | Event venues + spillover risk |
+| GET | `/anomalies` | Zones whose violations spike far above AI forecast |
+| GET | `/summary` | KPI counts for dashboard header |
+| GET | `/live-congestion` | Background-polled Mappls V/C history (top-10 zones, rolling 2-hr) |
+| GET | `/validate-congestion?limit=8` | On-demand ground-truth validation; rate-limited 1/30s |
 
 ### Pipeline return contract
-`run_full_pipeline()` returns a **dict** (not a tuple) with keys: `df`, `hotspots`, `schedule`, `analytics`, `model`, `model_meta`, `zone_volume`, `events`. `main.py` does `_cache.update(result)`. If you add a pipeline output, add it to this dict.
+`run_full_pipeline()` returns a **dict** with keys: `df`, `hotspots`, `schedule`, `analytics`, `model`, `model_meta`, `zone_volume`, `events`. `main.py` does `_cache.update(result)`. If you add a pipeline output, add it to this dict.
+
+---
+
+## Security (main.py)
+
+All fixes are applied. Do not revert them.
+
+| Issue | Fix |
+|---|---|
+| CORS wildcard | `allow_origins=_ALLOWED_ORIGINS` (env var, default localhost only) |
+| Unbounded `limit`/`sample`/`hour` params | `Query(ge=..., le=...)` on all numeric params |
+| `/validate-congestion` triggers N Mappls calls | `Query(ge=1, le=8)` + 30s rate-limit (HTTP 429) |
+| Stack traces in 500 responses | `@app.exception_handler(Exception)` returns generic message |
+| Secrets in source | All credentials in gitignored `.env` files only |
+| Allow-methods wildcard | `allow_methods=["GET"]` — API is read-only |
+
+To allow additional frontend origins add `ALLOWED_ORIGINS=http://yourdomain.com` to `backend/.env`.
 
 ---
 
 ## Predictive model (pipeline.py → train_demand_model)
 
 - **RandomForestRegressor** predicting violations per `(zone, day-of-week, hour)` slot.
-- Training grid is completed (all zone×7×24 combos, empty slots filled with 0) so the model learns true zeros.
-- Features: `zone_volume` (target-encoded zone size), `hour`, `hour_sin`, `hour_cos`, `day_of_week`, `is_weekend`.
-- Current accuracy: **R² ≈ 0.92, MAE ≈ 3.6**. `zone_volume` and `hour_sin` are the dominant features.
-- `generate_model_predictions()` forecasts the next 6 hours per zone and normalises each zone's predicted load against its own daily peak to produce `risk_probability`.
+- Training grid completed (all zone×7×24 combos, empty slots = 0) so the model learns true zeros.
+- Features: `zone_volume`, `hour`, `hour_sin`, `hour_cos`, `day_of_week`, `is_weekend`.
+- Current accuracy: **R² ≈ 0.92, MAE ≈ 3.6**.
+- `generate_model_predictions()` forecasts the next 6 hours per zone and normalises load against each zone's own daily peak → `risk_probability` 0–1.
 
 ## POI / area-type tagging (pipeline.py → tag_hotspots_with_poi)
 
 - Static landmark tables: `METRO_STATIONS`, `COMMERCIAL_HUBS`, `EVENT_VENUES` (approximate Bengaluru coords).
-- Each zone is tagged with `area_type` ∈ {Metro Spillover, Commercial Area, Event Venue, Residential / Mixed} by nearest landmark within `POI_RADIUS_M` (700 m). Priority on ties: event > metro > commercial.
+- Each zone tagged with `area_type` ∈ {Metro Spillover, Commercial Area, Event Venue, Residential / Mixed} by nearest landmark within `POI_RADIUS_M` (700 m). Priority: event > metro > commercial.
 - Adds per-zone: `area_type`, `poi_name`, `poi_distance_m`, `near_metro`, `near_event`, `nearest_metro`.
-- Directly answers the problem statement's "spillover near metro stations, commercial areas, and events".
 
 ## Road context (pipeline.py → compute_hotspots)
 
-- Each zone is classified by its violation-type mix into `road_context` ∈ {Intersection / Signal, Arterial / Main Road, Mid-block Street}.
-- `intersection_share` ≥ 0.15 → Intersection; else `mainroad_share` ≥ 0.30 → Arterial; else Mid-block.
-- Intersections are genuinely rare in this data (only ~2 zones dominated by signal/crossing violations) — that is accurate, not a tuning bug. Do not lower the threshold to manufacture more.
+- `road_context` ∈ {Intersection / Signal, Arterial / Main Road, Mid-block Street}.
+- `intersection_share` ≥ 0.15 → Intersection; `mainroad_share` ≥ 0.30 → Arterial; else Mid-block.
+- Intersections are rare in this data (~2 zones) — accurate, not a tuning bug.
 
 ## Anomaly detection (pipeline.py → compute_anomalies)
 
-- Uses **RandomForest residuals**: per `(zone, dow, hour)` slot, `resid = actual − predicted`; takes each zone's peak residual z-score.
-- IMPORTANT: residuals are right-skewed so almost every zone's peak is several σ above its own mean — a fixed z-cutoff flags everything. Anomalies are therefore the **top decile across all zones** (relative cutoff = 90th percentile of z) AND `excess ≥ 15`. This yields ~9 zones. If you change the cutoff, re-check the flagged count stays a small watch-list, not most zones.
-- Adds per-zone: `anomaly_flag`, `anomaly_score` (z), `anomaly_excess`, `anomaly_slot`, `anomaly_desc`.
-
----
-
-## Frontend notes
-
-- All heatmap rendering uses `leaflet.heat` via a `HeatLayer` component that calls `useMap()` — keep heat layer logic inside `<MapContainer>` children only.
-- `DivIcon` markers are built via `makeMarkerIcon(label, rank)` in CommandView.jsx — pulse-ring animation is injected as inline HTML (CSS class `pulse-ring` is defined in index.css).
-- Auto-refresh: CommandView polls every 60s; App.jsx polls `/summary` every 60s independently.
-- Severity colour helper lives in `api.js → severityColor(label)`.
-- Dark Leaflet theme overrides are in `index.css` — do not put them in component files.
+- RandomForest residuals, top decile z-score AND `excess ≥ 15` → flagged.
+- Yields ~9 anomaly zones. Do not lower the cutoff.
 
 ---
 
 ## Mappls (MapmyIndia) ground-truth integration
 
-- **Secrets live in gitignored `.env` files**, never in source: `backend/.env` (`MAPPLS_CLIENT_ID/SECRET/MAP_KEY`) and `frontend/.env` (`VITE_MAPPLS_MAP_KEY`). [backend/config.py](backend/config.py) loads the backend one with `os.environ.setdefault` (real env vars win).
-- **Two modes, by credential type:**
-  - *Map SDK key* (`VITE_MAPPLS_MAP_KEY`) → frontend live-traffic **tile overlay** (`MapplsTrafficLayer` in CommandView). Map SDK keys are **referer-locked**: they 412 from server-side curl and only render in a browser from a domain registered in the Mappls console (e.g. `http://localhost:5173`). The traffic-tile product must also be enabled on the key.
-  - *OAuth `client_id`+`client_secret`* → backend validation ([backend/mapmyindia.py](backend/mapmyindia.py), `/validate-congestion`): routes a ~1.2 km segment across each hotspot via `route_adv`, derives live congestion % from traffic-aware travel time vs free-flow (40 km/h ref), and reports a **confirmation rate** + **correlation**. VERIFIED WORKING: OAuth token + `route_adv` (returns `routes[0].distance`/`.duration`) tested live; ~80% of AI hotspots confirm as congested, mean ~52% live congestion.
-- **Validation framing matters**: our `capacity_reduction_pct` is *parking-attributable* congestion; Mappls live % is *total* congestion. Do NOT compare them for absolute equality (that's apples-to-oranges and looks like the model is wrong). Validate via (1) confirmation = Mappls shows real congestion at our zones, (2) correlation of ranking. The endpoint already does this.
-- `/validate-congestion` makes N sequential live API calls (~1s each) — it's an **on-demand button** in the UI, never auto-polled.
-- Everything degrades gracefully — missing creds return `credentials_required`; the dashboard always works offline.
+### Credentials
+- `backend/.env` → `MAPPLS_CLIENT_ID`, `MAPPLS_CLIENT_SECRET`, `MAPPLS_MAP_KEY`
+- `frontend/.env` → `VITE_MAPPLS_MAP_KEY`
+- Never in source code.
+
+### Two credential types
+- *Map SDK key* → frontend traffic tile overlay (`MapplsTrafficLayer`). Referer-locked. 412 from server-side curl.
+- *OAuth client_id+secret* → backend `route_adv` API (BPR measurement + validation).
+
+### BPR dual-axis measurement (`mapmyindia.py`)
+`_route_segment()` makes one `route_adv` call and returns `(delay_ratio, dist_m, dur_s)`.
+
+`live_congestion_at()` calls `_route_segment` **twice** — N-S (600m south → 600m north) and E-W (600m west → 600m east) — then takes the **worst direction** (max delay ratio). This catches parking that blocks whichever approach it sits on regardless of road orientation.
+
+BPR inversion formula:
+```
+t/t₀ = 1 + 0.15 × (V/C)⁴
+V/C  = ((t_live / t_freeflow − 1) / 0.15) ^ 0.25
+```
+
+Returns: `bpr_vc_ratio`, `measured_flow_pcu_hr`, `mean_delay_s`, `person_hours_lost_hr`, `direction` ("N-S"/"E-W").
+
+### Background live-congestion polling (`main.py`)
+
+A daemon thread (`live-poll`) starts 15s after server boot and polls top-10 hotspot zones every **5 minutes** via `mapmyindia.live_congestion_at()`. Readings stored in `_live_cache: dict[int, deque]` with `maxlen=24` (rolling 2-hour history). Protected by `threading.Lock()`.
+
+`GET /live-congestion` reads `_live_cache` and returns each zone's latest reading + full history + trend direction.
+
+### `/validate-congestion` (on-demand, rate-limited)
+- Hits Mappls for N zones sequentially (~1s each)
+- Rate-limited to 1 request per 30 seconds via `_validate_last_ts`
+- Returns confirmation rate + correlation + BPR metrics
+
+---
+
+## Live Traffic tab (`LiveTraffic.jsx`, route `/live`)
+
+Dedicated tab for Mappls live traffic data:
+
+- **Mappls traffic tile heatmap** — `traffic_tiles/{z}/{x}/{y}.png` overlay, color-coded road segments
+- **Live V/C circles** — 210m radius circles colored by BPR-derived V/C (green/yellow/orange/red)
+- **Parking Jam detection** — cross-references historical parking severity with live V/C:
+
+| Status | Condition |
+|---|---|
+| 🅿 SEVERE JAM | V/C ≥ 0.7 AND severity ≥ 65 |
+| 🅿 JAM | V/C ≥ 0.5 AND severity ≥ 45 |
+| 🅿 BUILDING | V/C ≥ 0.35 |
+
+Jam markers: `L.divIcon` badge with pulsing rings, downward chevron pointer.  
+Sidebar has two tabs: **Live Zones** (V/C bars + sparklines) and **Parking Jams** (jam cards with severity + capacity blocked %).
+
+Auto-fetches `/live-congestion` and `/hotspots` on mount; re-fetches every 5 minutes aligned with backend polling.
+
+---
+
+## CommandView (`CommandView.jsx`, route `/`)
+
+The main command view. Key features:
+- **Two heatmap modes**: Violations (hour-filterable) + Congestion (vehicle_weight × mult weighted)
+- **Live V/C circles**: 220m circles from `/live-congestion` data, inside MapContainer
+- **Map marker live dot**: Small colored dot on each top-10 marker when Mappls data is available
+- **Sparkline + LiveMonitor panel** in sidebar showing 2-hr V/C history per zone
+- **Validation card** on demand (Tier 1 confirmation + Tier 2 BPR measured flow)
+- **Predictions footer**: next surge bars from RandomForest model
+
+Map tile: CARTO Voyager (`rastertiles/voyager`) for dark readable place-name labels.
+
+---
+
+## Frontend notes
+
+- All heatmap rendering uses `leaflet.heat` via a `HeatLayer` component with `useMap()` — keep heat layer logic inside `<MapContainer>` children only.
+- `DivIcon` markers built via `makeMarkerIcon(label, rank, isAnomaly, liveVc)` in CommandView.jsx — `liveVc` adds a coloured status dot to the top-right corner.
+- `makeJamIcon(status)` in LiveTraffic.jsx — JAM badge marker with pulsing rings.
+- Auto-refresh: CommandView polls every 60s; App.jsx polls `/summary` every 60s; LiveTraffic polls `/live-congestion` + `/hotspots` every 300s.
+- Dark Leaflet theme overrides are in `index.css` — do not put them in component files.
+- Navigation has 4 tabs: Live Command (`/`), Live Traffic (`/live`), Enforcement (`/enforcement`), Analytics (`/analytics`).
+
+---
 
 ## What NOT to do
 
 - Do not add `random.random()` or fake/mock data anywhere. Every metric must trace back to the CSV.
 - Do not run the ML pipeline inside an API request handler — results come from `_cache` only.
 - Do not change DBSCAN parameters without re-validating the zone count (currently 87 zones).
-- Do not change the severity percentile thresholds (10/25/60) — they produce 9 Critical / 13 High / 30 Medium / 35 Low zones.
+- Do not change the severity percentile thresholds (10/25/60) — they produce 9/13/30/35 zones.
+- Do not revert security fixes (CORS origins, Query bounds, rate limit, error handler).
 - Do not add `console.log` in production frontend code.
 - Do not store the CSV in git — it is 298k rows and contains anonymised police data.
+- Do not commit `.env` files.
