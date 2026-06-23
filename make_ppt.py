@@ -1,4 +1,8 @@
-"""Generate the Vismap pitch deck as a .pptx (dark themed, 15 slides)."""
+"""Generate the Vismap pitch deck as a .pptx (dark themed, 15 slides).
+
+Run:  python make_ppt.py  →  Vismap_Pitch.pptx
+Deps: pip install python-pptx
+"""
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -184,9 +188,9 @@ uniq = [
      "Every metric has a citation: HCM for LOS grades, 1,800 PCU/hr Bengaluru capacity, "
      "BPR 1964 volume-delay, person-hours lost. Not invented scores.",
      YELLOW),
-    ("⑤ Live 2-Hr Rolling History",
-     "A daemon thread polls Mappls every 5 minutes and stores a rolling 2-hour time-series "
-     "per zone — making sparklines real, not decorative.",
+    ("⑤ Per-Zone Live Modal + Forecast Strip",
+     "Clicking any zone opens Mappls live traffic tile + satellite image + 7-bar RF forecast "
+     "(current hour + next 6). Live readings stored in deque(120) — real 2-hr sparklines.",
      BLUE),
     ("⑥ Residual Anomaly Detection",
      "Anomaly zones are NOT just the highest-severity zones. They are where reality deviates "
@@ -387,8 +391,8 @@ for i, (h, d, col) in enumerate(TABS):
     text(s, x+0.22, 2.8, CW-0.3, 2.2,
          [[(h, 16, col, True)], [(d, 12, MUT, False)]], sp_after=6)
 text(s, 0.92, 5.4, 11.4, 0.8,
-     [[("Live IST clock · 60s auto-refresh · Mappls real-time layer · "
-        "all data traceable to the 298k-record CSV.", 17, MUT, False)]])
+     [[("Landing page → Login (role-based) → Officer dashboard · SSE live updates · "
+        "Zone Detail modal: Mappls tile + satellite + AI forecast strip.", 17, MUT, False)]])
 
 
 # ── 9b  LIVE — Parking-Induced Jam Detection ──────────────────────────────────
@@ -408,7 +412,7 @@ src_cards = [
     ("JAM THRESHOLDS",
      None, RGBColor(0x11, 0x18, 0x27), RGBColor(0x1E, 0x3A, 0x5F), CYAN),
     ("Live Mappls Input",
-     "route_adv N-S + E-W BPR measurement every 5 minutes. V/C confirms "
+     "route_adv N-S + E-W BPR measurement every 60 seconds via SSE. V/C confirms "
      "those zones are actually congested right now.", PANEL, LINE, MUT),
 ]
 for i, (title, desc, bg, border, title_col) in enumerate(src_cards):
@@ -432,9 +436,9 @@ for i, (title, desc, bg, border, title_col) in enumerate(src_cards):
 
 # stat row
 for i, (v, k, col) in enumerate([
-    ("V/C",   "BPR: ((t/t0-1)/0.15)^0.25",         RED),
-    ("5 min", "background poll interval",             BLUE),
-    ("2 hr",  "rolling history per zone (sparkline)", EMER),
+    ("V/C",  "BPR: ((t/t0-1)/0.15)^0.25",                   RED),
+    ("SSE",  "push to browser after each 60s Mappls poll", BLUE),
+    ("2 hr", "rolling history per zone (deque 120 readings)", EMER),
 ]):
     x = 0.92 + i*4.05
     text(s, x, 5.3, 3.8, 1.0,
@@ -445,18 +449,18 @@ for i, (v, k, col) in enumerate([
 s = slide(); kicker(s, "Built With")
 text(s, 0.9, 1.0, 11.5, 0.9, [[("Tech Stack", 34, TXT, True)]])
 tech = [
-    ("Frontend",     "React 18 · Tailwind · Leaflet + heat · Recharts"),
-    ("Backend",      "FastAPI · Python 3.12 · lifespan cache"),
+    ("Frontend",     "React 18 · Tailwind · Leaflet + heat · Recharts · SSE"),
+    ("Backend",      "FastAPI · Python 3.12 · lifespan cache · SSE push"),
     ("ML",           "scikit-learn · DBSCAN · BallTree · RandomForest"),
-    ("Ground-Truth", "Mappls OAuth2 · route_adv · BPR dual-axis"),
+    ("Ground-Truth", "Mappls OAuth2 · route_adv · BPR dual-axis · still_image"),
 ]
 for i, (h, d) in enumerate(tech):
     x = 0.92 + i*3.0
     card(s, x, 2.8, 2.85, 2.0)
     text(s, x+0.22, 3.0, 2.45, 1.7, [[(h, 17, TXT, True)], [(d, 13, MUT, False)]], sp_after=8)
 text(s, 0.92, 5.2, 11.4, 0.9,
-     [[("14 REST endpoints · CORS restricted · FastAPI Query bounds · 30s rate limit · "
-        "secrets in gitignored .env · graceful offline degradation.", 16, MUT, False)]])
+     [[("16 REST + 1 SSE endpoint · CORS restricted · FastAPI Query bounds · 30s rate limit · "
+        "role-based auth (admin + officer) · secrets in gitignored .env.", 16, MUT, False)]])
 
 
 # ── 11  MATCH ─────────────────────────────────────────────────────────────────
@@ -471,7 +475,7 @@ rows = [
     ("Detect illegal-parking hotspots",     "87 zones · DBSCAN"),
     ("Heatmap: violations vs congestion",    "Dual-layer"),
     ("Quantify impact on traffic flow",      "LOS + PCU/hr + economics"),
-    ("Prioritize enforcement zones",         "Ranked missions"),
+    ("Prioritize enforcement zones",         "Ranked missions · officer portal"),
     ("Proactive (not reactive)",             "RF forecast + surge alerts"),
     ("Metro / commercial / event spillover", "POI tagging"),
     ("Ground-truth live validation",         "Mappls BPR + jam detection"),

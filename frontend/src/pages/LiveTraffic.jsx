@@ -7,13 +7,11 @@ import {
   Map, ExternalLink, Camera, Layers, BarChart2
 } from 'lucide-react'
 import { api } from '../api'
-import { useTheme } from '../context/ThemeContext'
 
 const BENGALURU_CENTER  = [12.9716, 77.5946]
 const MAPPLS_KEY        = import.meta.env.VITE_MAPPLS_MAP_KEY
 const POLL_INTERVAL     = 60    // seconds — matches backend cycle (SSE preferred)
-const TILE_LIGHT = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-const TILE_DARK  = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+const TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
 
 function mapplsSnapshotUrl(lat, lng, zoom = 17, size = '640x380') {
   if (!MAPPLS_KEY) return null
@@ -165,7 +163,8 @@ function NextPollCountdown({ lastPollTs }) {
 // ── FlyTo helper: re-centres mini-map when zone changes ──────────────────────
 function FlyTo({ center }) {
   const map = useMap()
-  useEffect(() => { map.setView(center, 17, { animate: true }) }, [center])
+  // Use primitive lat/lng values — array references always differ across renders
+  useEffect(() => { map.setView(center, 17, { animate: true }) }, [center[0], center[1]])
   return null
 }
 
@@ -231,8 +230,6 @@ function MapplsSatelliteImage({ lat, lng }) {
 // ── Mappls live traffic mini-map (zoom 17, traffic tile overlay) ──────────────
 // This IS the live proof: Mappls real-time traffic colours on the actual street
 function MapplsTrafficMiniMap({ center, vc, jamStatus: jam }) {
-  const { theme } = useTheme()
-  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
   const color = vcColor(vc)
   const markerIcon = L.divIcon({
     className: '',
@@ -256,7 +253,7 @@ function MapplsTrafficMiniMap({ center, vc, jamStatus: jam }) {
       className="w-full h-full"
       attributionControl={false}
     >
-      <TileLayer url={tileUrl} maxZoom={19} />
+      <TileLayer url={TILE_URL} maxZoom={19} />
       <MapplsTrafficLayer />
       <FlyTo center={center} />
       {/* Jam aura ring */}
@@ -339,8 +336,6 @@ function ForecastStrip({ forecast, liveVc }) {
 
 // ── Zone detail modal: Live Traffic + Satellite + Map + AI Forecast ───────────
 function ZoneMapModal({ zone, hotspot, jam, onClose }) {
-  const { theme } = useTheme()
-  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
   const [tab, setTab]         = useState('traffic')
   const [detail, setDetail]   = useState(null)
 
@@ -354,7 +349,8 @@ function ZoneMapModal({ zone, hotspot, jam, onClose }) {
   if (!zone) return null
   const vc     = zone.latest?.vc ?? null
   const color  = vcColor(vc)
-  const center = [zone.lat, zone.lng]
+  // useMemo so FlyTo's dependency doesn't trigger on every detail/tab state update
+  const center = useMemo(() => [zone.lat, zone.lng], [zone.lat, zone.lng])
   const mapplsLink = `https://www.mappls.com/@${zone.lat},${zone.lng},17z`
 
   const TABS = [
@@ -477,7 +473,7 @@ function ZoneMapModal({ zone, hotspot, jam, onClose }) {
               className="w-full h-full"
               attributionControl={false}
             >
-              <TileLayer url={tileUrl} />
+              <TileLayer url={TILE_URL} />
               <FlyTo center={center} />
               <Circle
                 center={center} radius={210}
@@ -546,8 +542,6 @@ function StatBox({ label, value }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function LiveTraffic() {
-  const { theme } = useTheme()
-  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
   const [liveData,      setLiveData]     = useState(null)
   const [hotspots,      setHotspots]     = useState([])
   const [loading,       setLoading]      = useState(true)
@@ -727,7 +721,7 @@ export default function LiveTraffic() {
             zoomControl
           >
             <TileLayer
-              url={tileUrl}
+              url={TILE_URL}
               attribution='&copy; <a href="https://www.openstreetmap.org/">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
               maxZoom={19}
             />

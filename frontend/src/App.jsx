@@ -1,10 +1,20 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
-import Landing    from './pages/Landing'
-import Login      from './pages/Login'
-import AdminPanel from './pages/AdminPanel'
-import Dashboard  from './Dashboard'
+
+const Landing    = lazy(() => import('./pages/Landing'))
+const Login      = lazy(() => import('./pages/Login'))
+const AdminPanel = lazy(() => import('./pages/AdminPanel'))
+const Dashboard  = lazy(() => import('./Dashboard'))
+
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="w-10 h-10 border-2 border-blue-500/20 border-t-blue-500 rounded-full animate-spin" />
+    </div>
+  )
+}
 
 function RequireAuth({ children }) {
   const { user } = useAuth()
@@ -46,7 +56,9 @@ export default function App() {
     <AuthProvider>
       <ThemeProvider>
         <BrowserRouter>
-          <AppRoutes />
+          <Suspense fallback={<PageLoader />}>
+            <AppRoutes />
+          </Suspense>
         </BrowserRouter>
       </ThemeProvider>
     </AuthProvider>

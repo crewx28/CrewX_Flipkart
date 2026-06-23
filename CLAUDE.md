@@ -14,14 +14,21 @@ Dataset file: `jan to may police violation_anonymized791b166.csv` — must sit a
 Flipkart_Hackathon/
 ├── backend/
 │   ├── pipeline.py       # All ML: loading, DBSCAN, scoring, congestion model
-│   ├── main.py           # FastAPI: lifespan cache, 14 endpoints, security
+│   ├── main.py           # FastAPI: lifespan cache, 16 endpoints, SSE, security
 │   ├── mapmyindia.py     # Mappls OAuth2 + route_adv dual-axis BPR measurement
 │   └── config.py         # stdlib .env loader
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx                  # Shell: 4-tab nav, KPI header, IST clock
+│   │   ├── App.jsx                  # Routes: Landing / Login / /admin / /dashboard/*
+│   │   ├── Dashboard.jsx            # Shell: 4-tab nav, KPI header, IST clock, profile
 │   │   ├── api.js                   # Fetch helpers + styling utilities
+│   │   ├── context/
+│   │   │   ├── AuthContext.jsx      # Login / officer management (localStorage)
+│   │   │   └── ThemeContext.jsx     # Dark / light theme toggle
 │   │   ├── pages/
+│   │   │   ├── Landing.jsx          # Public landing (inline styles, editorial design)
+│   │   │   ├── Login.jsx            # Police officer + admin login form
+│   │   │   ├── AdminPanel.jsx       # Officer CRUD management
 │   │   │   ├── CommandView.jsx      # Map + heatmap + hotspot panel (most complex)
 │   │   │   ├── LiveTraffic.jsx      # /live tab: Mappls heatmap + parking jam detection
 │   │   │   ├── Analytics.jsx        # Charts: LOS, capacity, trends
@@ -31,11 +38,32 @@ Flipkart_Hackathon/
 │   │       ├── SeverityBadge.jsx
 │   │       ├── LoadingSpinner.jsx
 │   │       └── HeatmapLayer.jsx
+│   ├── vite.config.js               # /api proxy → localhost:8000, timeout:0 for SSE
 │   └── package.json
 ├── start.sh              # Launches both servers (waits for /health)
+├── make_ppt.py           # Generates Vismap_Pitch.pptx (python-pptx)
 ├── presentation.html     # Self-contained pitch deck
 └── CLAUDE.md
 ```
+
+---
+
+## Route structure (frontend)
+
+```
+/                       → Landing (public)
+/login                  → Login form (GuestOnly — redirects if logged in)
+/admin                  → AdminPanel (RequireAdmin)
+/dashboard              → CommandView (RequireAuth)
+/dashboard/live         → LiveTraffic
+/dashboard/enforcement  → Enforcement
+/dashboard/analytics    → Analytics
+/live /enforcement /analytics → legacy redirects → /dashboard/*
+```
+
+Default admin: `admin@vismap.in` / `admin123`
+Officers login with: email + Police ID as password
+Auth persisted in localStorage under `vismap_user` / `vismap_officers`.
 
 ---
 
@@ -98,6 +126,11 @@ WRONG PARKING                            1.2
 NO PARKING                               1.0   # baseline
 ```
 
+### Public pipeline functions
+- `run_full_pipeline()` — entry point, returns cache dict
+- `generate_model_predictions(model, hotspots, zone_volume, current_hour, current_dow, horizon, top_n)` — RF surge forecast for top zones
+- `zone_hourly_forecast(model, zone_id, zone_volume, current_hour, current_dow, horizon=6)` — per-hour RF predictions for a single zone (current + next 6 hrs); used by `/zone-live-detail`
+
 ---
 
 ## API endpoints (main.py)
@@ -107,6 +140,7 @@ NO PARKING                               1.0   # baseline
 | GET | `/health` | Returns hotspot count + violation count + model R² |
 | GET | `/hotspots?limit=N` | All zones sorted by severity; `limit` capped 1–200 |
 | GET | `/hotspots/{zone_id}` | Single zone detail |
+| GET | `/zone-live-detail/{zone_id}` | Live V/C history + per-hour RF forecast for one zone |
 | GET | `/heatmap?hour=-1&sample=8000` | Violation density; hour validated −1 to 23; sample 100–15000 |
 | GET | `/congestion-heatmap?sample=8000` | Congestion-weighted heatmap; sample 100–15000 |
 | GET | `/enforcement-plan` | Patrol schedule with `is_upcoming`/`is_active` flags |
@@ -116,7 +150,8 @@ NO PARKING                               1.0   # baseline
 | GET | `/event-zones` | Event venues + spillover risk |
 | GET | `/anomalies` | Zones whose violations spike far above AI forecast |
 | GET | `/summary` | KPI counts for dashboard header |
-| GET | `/live-congestion` | Background-polled Mappls V/C history (top-10 zones, rolling 2-hr) |
+| GET | `/live-congestion` | REST fallback: Mappls V/C history top-10 zones, rolling 2-hr |
+| GET | `/live-stream` | SSE — browser subscribes once, receives push after each poll; heartbeat 30s |
 | GET | `/validate-congestion?limit=8` | On-demand ground-truth validation; rate-limited 1/30s |
 
 ### Pipeline return contract
@@ -136,6 +171,7 @@ All fixes are applied. Do not revert them.
 | Stack traces in 500 responses | `@app.exception_handler(Exception)` returns generic message |
 | Secrets in source | All credentials in gitignored `.env` files only |
 | Allow-methods wildcard | `allow_methods=["GET"]` — API is read-only |
+| Deprecated `get_event_loop()` in Python 3.10+ | Changed to `asyncio.get_running_loop()` inside lifespan |
 
 To allow additional frontend origins add `ALLOWED_ORIGINS=http://yourdomain.com` to `backend/.env`.
 
@@ -148,6 +184,7 @@ To allow additional frontend origins add `ALLOWED_ORIGINS=http://yourdomain.com`
 - Features: `zone_volume`, `hour`, `hour_sin`, `hour_cos`, `day_of_week`, `is_weekend`.
 - Current accuracy: **R² ≈ 0.92, MAE ≈ 3.6**.
 - `generate_model_predictions()` forecasts the next 6 hours per zone and normalises load against each zone's own daily peak → `risk_probability` 0–1.
+- `zone_hourly_forecast()` returns the current hour + next 6 hours for a single zone, powering the ZoneMapModal ForecastStrip.
 
 ## POI / area-type tagging (pipeline.py → tag_hotspots_with_poi)
 
@@ -194,9 +231,12 @@ Returns: `bpr_vc_ratio`, `measured_flow_pcu_hr`, `mean_delay_s`, `person_hours_l
 
 ### Background live-congestion polling (`main.py`)
 
-A daemon thread (`live-poll`) starts 15s after server boot and polls top-10 hotspot zones every **5 minutes** via `mapmyindia.live_congestion_at()`. Readings stored in `_live_cache: dict[int, deque]` with `maxlen=24` (rolling 2-hour history). Protected by `threading.Lock()`.
+A daemon thread (`live-poll`) starts 15s after server boot and polls top-10 hotspot zones every **60 seconds** via `mapmyindia.live_congestion_at()`. Readings stored in `_live_cache: dict[int, deque]` with `maxlen=120` (rolling 2-hour history at 1-min intervals). Protected by `threading.Lock()`.
 
-`GET /live-congestion` reads `_live_cache` and returns each zone's latest reading + full history + trend direction.
+SSE clients are registered in `_sse_clients: list[asyncio.Queue]`. After each poll, `_notify_sse_clients()` pushes the payload to all connected browser tabs via `_event_loop.call_soon_threadsafe(q.put_nowait, payload)`.
+
+`GET /live-congestion` = REST fallback (CommandView polls this every 5 min).
+`GET /live-stream` = SSE endpoint (LiveTraffic.jsx subscribes). Heartbeat every 30s.
 
 ### `/validate-congestion` (on-demand, rate-limited)
 - Hits Mappls for N zones sequentially (~1s each)
@@ -205,7 +245,7 @@ A daemon thread (`live-poll`) starts 15s after server boot and polls top-10 hots
 
 ---
 
-## Live Traffic tab (`LiveTraffic.jsx`, route `/live`)
+## Live Traffic tab (`LiveTraffic.jsx`, route `/dashboard/live`)
 
 Dedicated tab for Mappls live traffic data:
 
@@ -219,35 +259,58 @@ Dedicated tab for Mappls live traffic data:
 | 🅿 JAM | V/C ≥ 0.5 AND severity ≥ 45 |
 | 🅿 BUILDING | V/C ≥ 0.35 |
 
-Jam markers: `L.divIcon` badge with pulsing rings, downward chevron pointer.  
+Jam markers: `L.divIcon` badge with pulsing rings, downward chevron pointer.
 Sidebar has two tabs: **Live Zones** (V/C bars + sparklines) and **Parking Jams** (jam cards with severity + capacity blocked %).
 
-Auto-fetches `/live-congestion` and `/hotspots` on mount; re-fetches every 5 minutes aligned with backend polling.
+**ZoneMapModal** (opens on zone/jam click) — 3 tabs:
+- **Live Traffic** — `MapplsTrafficMiniMap`: Leaflet MapContainer zoom 17 with traffic tile overlay, jam aura circle, V/C badge
+- **Satellite** — `MapplsSatelliteImage`: Mappls `still_image` API at zoom 17 (ssf=1)
+- **Zone Map** — overview MapContainer zoom 15
+
+**ForecastStrip** renders between media area and stats: LIVE V/C bar (Mappls) + 6 RF hourly predictions (color-coded). Data from `/zone-live-detail/{zone_id}`.
+
+SSE preferred; falls back to REST polling every 60s.
+
+### Key frontend fix
+`FlyTo` uses `[center[0], center[1]]` (primitive values) as useEffect deps, not the array reference — prevents map snapping back to center when `detail` state updates. `center` in `ZoneMapModal` is memoized with `useMemo`.
 
 ---
 
-## CommandView (`CommandView.jsx`, route `/`)
+## CommandView (`CommandView.jsx`, route `/dashboard`)
 
 The main command view. Key features:
 - **Two heatmap modes**: Violations (hour-filterable) + Congestion (vehicle_weight × mult weighted)
-- **Live V/C circles**: 220m circles from `/live-congestion` data, inside MapContainer
-- **Map marker live dot**: Small colored dot on each top-10 marker when Mappls data is available
+- **Live V/C circles**: 220m circles from `/live-congestion` REST (polls every 5min)
+- **Map marker live dot**: Small colored dot on each top-10 marker when Mappls data available
 - **Sparkline + LiveMonitor panel** in sidebar showing 2-hr V/C history per zone
 - **Validation card** on demand (Tier 1 confirmation + Tier 2 BPR measured flow)
 - **Predictions footer**: next surge bars from RandomForest model
 
-Map tile: CARTO Voyager (`rastertiles/voyager`) for dark readable place-name labels.
+Map tile: CARTO Voyager (`rastertiles/voyager`) for readable place-name labels.
 
 ---
 
 ## Frontend notes
 
 - All heatmap rendering uses `leaflet.heat` via a `HeatLayer` component with `useMap()` — keep heat layer logic inside `<MapContainer>` children only.
-- `DivIcon` markers built via `makeMarkerIcon(label, rank, isAnomaly, liveVc)` in CommandView.jsx — `liveVc` adds a coloured status dot to the top-right corner.
+- `DivIcon` markers built via `makeMarkerIcon(label, rank, isAnomaly, liveVc)` in CommandView.jsx.
 - `makeJamIcon(status)` in LiveTraffic.jsx — JAM badge marker with pulsing rings.
-- Auto-refresh: CommandView polls every 60s; App.jsx polls `/summary` every 60s; LiveTraffic polls `/live-congestion` + `/hotspots` every 300s.
+- Auto-refresh: CommandView polls `/live-congestion` every 5min; `/summary` every 60s; LiveTraffic uses SSE.
 - Dark Leaflet theme overrides are in `index.css` — do not put them in component files.
-- Navigation has 4 tabs: Live Command (`/`), Live Traffic (`/live`), Enforcement (`/enforcement`), Analytics (`/analytics`).
+- `vite.config.js` proxies `/api/*` → `localhost:8000` with `timeout: 0` to support SSE.
+
+---
+
+## What Makes Us Stand Out
+
+1. **BPR in engineering units** — We invert the Bureau of Public Roads formula on live Mappls probe-vehicle travel times to derive actual PCU/hr — not an arbitrary score.
+2. **Dual-source jam proof** — A jam is flagged only when historical parking severity AND live Mappls V/C agree simultaneously. One source alone is insufficient.
+3. **N-S + E-W dual axis** — Mappls queried in two perpendicular directions per zone; worst direction wins. A single axis misses parking that blocks the perpendicular approach.
+4. **Real traffic-engineering citations** — HCM LOS grades, 1,800 PCU/hr Bengaluru capacity, BPR 1964 volume-delay. Not invented scores.
+5. **Live 2-hr rolling history** — Daemon thread polls every 60s, stores sparkline data in `deque(maxlen=120)` — sparklines are real, not decorative.
+6. **Residual-based anomaly detection** — Anomaly zones are where reality deviates from the AI forecast (RF residual z-score ≥ 90th percentile AND excess ≥ 15), not just highest-severity zones.
+7. **Per-zone hourly forecast in modal** — Clicking any live zone shows 7-bar forecast strip (current + 6 hours) from RandomForest, next to the Mappls live reading.
+8. **Role-based auth system** — Admin creates officer accounts; officers log in with Police ID; dashboard shows role-appropriate views.
 
 ---
 
@@ -257,7 +320,8 @@ Map tile: CARTO Voyager (`rastertiles/voyager`) for dark readable place-name lab
 - Do not run the ML pipeline inside an API request handler — results come from `_cache` only.
 - Do not change DBSCAN parameters without re-validating the zone count (currently 87 zones).
 - Do not change the severity percentile thresholds (10/25/60) — they produce 9/13/30/35 zones.
-- Do not revert security fixes (CORS origins, Query bounds, rate limit, error handler).
+- Do not revert security fixes (CORS origins, Query bounds, rate limit, error handler, get_running_loop).
 - Do not add `console.log` in production frontend code.
 - Do not store the CSV in git — it is 298k rows and contains anonymised police data.
 - Do not commit `.env` files.
+- Do not revert the `FlyTo` center dependency fix.

@@ -12,7 +12,7 @@ from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -140,7 +140,7 @@ def _poll_loop():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _event_loop
-    _event_loop = asyncio.get_event_loop()
+    _event_loop = asyncio.get_running_loop()
     result = run_full_pipeline()
     _cache.update(result)
     t = threading.Thread(target=_poll_loop, daemon=True, name="live-poll")
@@ -160,6 +160,7 @@ app.add_middleware(
     allow_origins=_ALLOWED_ORIGINS,
     allow_methods=["GET"],          # API is entirely read-only
     allow_headers=["Content-Type"],
+    expose_headers=["Cache-Control"],
 )
 
 
@@ -182,14 +183,16 @@ def health():
 
 
 @app.get("/model-info")
-def model_info():
+def model_info(response: Response):
     """Metadata about the trained demand-forecasting model."""
+    response.headers["Cache-Control"] = "public, max-age=300"
     return _cache.get("model_meta", {})
 
 
 @app.get("/event-zones")
-def event_zones():
+def event_zones(response: Response):
     """Known event venues + their spillover-congestion risk from nearby hotspots."""
+    response.headers["Cache-Control"] = "public, max-age=300"
     return {"events": _cache.get("events", [])}
 
 
@@ -302,11 +305,22 @@ def anomalies():
 
 
 @app.get("/hotspots")
-def get_hotspots(limit: int = Query(default=100, ge=1, le=200)):
+def get_hotspots(
+    response: Response,
+    limit:  int = Query(default=100, ge=1,  le=200),
+    offset: int = Query(default=0,   ge=0),
+):
     hotspots = _cache.get("hotspots", [])
+    total    = len(hotspots)
+    page     = hotspots[offset : offset + limit]
+    response.headers["Cache-Control"] = "public, max-age=60"
     return {
-        "count":    len(hotspots),
-        "hotspots": hotspots[:limit],
+        "total":       total,
+        "count":       len(page),
+        "offset":      offset,
+        "limit":       limit,
+        "next_offset": offset + len(page) if offset + len(page) < total else None,
+        "hotspots":    page,
     }
 
 
@@ -358,6 +372,7 @@ def zone_live_detail(zone_id: int):
 
 @app.get("/heatmap")
 def get_heatmap(
+    response: Response,
     hour:   int = Query(default=-1, ge=-1, le=23),
     sample: int = Query(default=8000, ge=100, le=15000),
 ):
@@ -365,6 +380,7 @@ def get_heatmap(
     if df is None:
         return {"points": []}
 
+    response.headers["Cache-Control"] = "public, max-age=300"
     subset = df if hour == -1 else df[df["hour"] == hour]
     subset = subset.sample(min(sample, len(subset)), random_state=42)
 
@@ -405,13 +421,15 @@ def get_enforcement_plan():
 
 
 @app.get("/analytics")
-def get_analytics():
+def get_analytics(response: Response):
+    response.headers["Cache-Control"] = "public, max-age=60"
     return _cache.get("analytics", {})
 
 
 @app.get("/congestion-heatmap")
-def get_congestion_heatmap(sample: int = Query(default=8000, ge=100, le=15000)):
+def get_congestion_heatmap(response: Response, sample: int = Query(default=8000, ge=100, le=15000)):
     """Heatmap weighted by congestion_impact (vehicle_weight × location multiplier)."""
+    response.headers["Cache-Control"] = "public, max-age=300"
     df = _cache.get("df")
     if df is None:
         return {"points": []}

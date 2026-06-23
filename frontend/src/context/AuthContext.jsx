@@ -1,6 +1,9 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 
-const AuthContext = createContext(null)
+const AuthContext   = createContext(null)
+const SESSION_KEY   = 'vismap_session'
+const OFFICERS_KEY  = 'vismap_officers'
+const SESSION_MS    = 30 * 60 * 1000   // 30 minutes
 
 const DEFAULT_ADMIN = {
   id: 0,
@@ -12,37 +15,76 @@ const DEFAULT_ADMIN = {
   photo: null,
 }
 
+/* Read session from localStorage, return user only if not expired */
+function readSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const { user, expiresAt } = JSON.parse(raw)
+    if (!user || !expiresAt || Date.now() > expiresAt) {
+      localStorage.removeItem(SESSION_KEY)
+      return null
+    }
+    return user
+  } catch {
+    localStorage.removeItem(SESSION_KEY)
+    return null
+  }
+}
+
+/* Write a fresh 30-min session */
+function writeSession(user) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify({
+    user,
+    expiresAt: Date.now() + SESSION_MS,
+  }))
+}
+
+/* Clear session */
+function clearSession() {
+  localStorage.removeItem(SESSION_KEY)
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('vismap_user')) } catch { return null }
-  })
+  const [user, setUser] = useState(() => readSession())
   const [officers, setOfficers] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('vismap_officers')) || [] } catch { return [] }
+    try { return JSON.parse(localStorage.getItem(OFFICERS_KEY)) || [] } catch { return [] }
   })
+
+  /* Auto-logout when session expires */
+  useEffect(() => {
+    if (!user) return
+    const id = setInterval(() => {
+      if (!readSession()) {
+        setUser(null)
+      }
+    }, 60_000)   // check every 60 s
+    return () => clearInterval(id)
+  }, [user])
 
   function _saveOfficers(list) {
     setOfficers(list)
-    localStorage.setItem('vismap_officers', JSON.stringify(list))
+    localStorage.setItem(OFFICERS_KEY, JSON.stringify(list))
   }
 
   function login(email, password) {
     if (email.trim().toLowerCase() === DEFAULT_ADMIN.email && password === 'admin123') {
-      localStorage.setItem('vismap_user', JSON.stringify(DEFAULT_ADMIN))
+      writeSession(DEFAULT_ADMIN)
       setUser(DEFAULT_ADMIN)
       return { ok: true, role: 'admin' }
     }
     const o = officers.find(x => x.email.toLowerCase() === email.trim().toLowerCase())
     if (o && password === o.policeId) {
-      localStorage.setItem('vismap_user', JSON.stringify(o))
+      writeSession(o)
       setUser(o)
       return { ok: true, role: 'officer' }
     }
-    return { ok: false, error: 'Invalid credentials. Officers: use email + Police ID as password.' }
+    return { ok: false, error: 'Invalid credentials. Please contact your administrator.' }
   }
 
   function logout() {
+    clearSession()
     setUser(null)
-    localStorage.removeItem('vismap_user')
   }
 
   function addOfficer(data) {

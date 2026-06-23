@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Routes, Route, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
   Radio, Shield, BarChart3, Wifi, Map,
   ChevronDown, Settings, Sun, Moon, LogOut,
   LayoutGrid, AlertTriangle, Car, TrendingUp,
 } from 'lucide-react'
-import CommandView from './pages/CommandView'
-import Enforcement from './pages/Enforcement'
-import Analytics   from './pages/Analytics'
-import LiveTraffic from './pages/LiveTraffic'
+const CommandView = lazy(() => import('./pages/CommandView'))
+const Enforcement = lazy(() => import('./pages/Enforcement'))
+const Analytics   = lazy(() => import('./pages/Analytics'))
+const LiveTraffic = lazy(() => import('./pages/LiveTraffic'))
 import { api, formatCurrency, formatNumber } from './api'
 import { useAuth }  from './context/AuthContext'
 import { useTheme } from './context/ThemeContext'
@@ -237,6 +237,11 @@ export default function Dashboard() {
     return () => clearInterval(id)
   }, [])
 
+  /* Redirect to login when AuthContext auto-clears the user on expiry */
+  useEffect(() => {
+    if (!user) navigate('/login', { replace: true })
+  }, [user, navigate])
+
   function handleLogout() {
     logout()
     navigate('/login', { replace: true })
@@ -396,12 +401,18 @@ export default function Dashboard() {
 
       {/* ── Page content ────────────────────────────────────────── */}
       <main className="flex-1 overflow-hidden">
-        <Routes>
-          <Route index              element={<CommandView />} />
-          <Route path="live"        element={<LiveTraffic />} />
-          <Route path="enforcement" element={<Enforcement />} />
-          <Route path="analytics"   element={<Analytics />}  />
-        </Routes>
+        <Suspense fallback={
+          <div className="flex-1 flex items-center justify-center">
+            <div className="w-9 h-9 border-2 border-blue-500/20 border-t-blue-500 rounded-full animate-spin" />
+          </div>
+        }>
+          <Routes>
+            <Route index              element={<CommandView />} />
+            <Route path="live"        element={<LiveTraffic />} />
+            <Route path="enforcement" element={<Enforcement />} />
+            <Route path="analytics"   element={<Analytics />}  />
+          </Routes>
+        </Suspense>
       </main>
     </div>
   )

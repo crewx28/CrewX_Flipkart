@@ -19,7 +19,7 @@ from sklearn.model_selection import train_test_split
 
 CSV_PATH = os.environ.get(
     "CSV_PATH",
-    os.path.join(os.path.dirname(__file__), "..", "jan to may police violation_anonymized791b166.csv"),
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "jan to may police violation_anonymized791b166.csv")),
 )
 
 PARKING_VIOLATIONS = {
@@ -437,7 +437,8 @@ def compute_anomalies(df, model, zone_volume, hotspots):
 
 def _parse_violations(value):
     try:
-        return ast.literal_eval(value)
+        result = ast.literal_eval(str(value))
+        return result if isinstance(result, list) else [result]
     except Exception:
         return []
 
@@ -717,7 +718,7 @@ def generate_patrol_schedule(hotspots):
     seen = set()
 
     for h in hotspots[:25]:
-        for rank, peak_hr in enumerate(h["peak_hours"]):
+        for peak_hr in h["peak_hours"]:
             key = (h["zone_id"], peak_hr)
             if key in seen:
                 continue
@@ -763,7 +764,7 @@ def compute_analytics(df: pd.DataFrame, hotspots: list):
     """Aggregate analytics for charts and KPI cards."""
 
     # Weekly trend
-    df["week_label"] = df["created_at_ist"].dt.strftime("W%U")
+    df["week_label"] = df["created_at_ist"].dt.strftime("%Y-W%U")
     weekly = (
         df.groupby("week_label")
         .size()
@@ -782,11 +783,12 @@ def compute_analytics(df: pd.DataFrame, hotspots: list):
     # Hourly distribution
     hour_dist = {int(h): int(c) for h, c in df["hour"].value_counts().sort_index().items()}
 
-    # Day of week distribution
+    # Day of week distribution — iterate all 7 days so zeros aren't missing
     days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    dow_counts = df["day_of_week"].value_counts()
     dow_dist = [
-        {"day": days[d], "count": int(c)}
-        for d, c in sorted(df["day_of_week"].value_counts().items())
+        {"day": days[d], "count": int(dow_counts.get(d, 0))}
+        for d in range(7)
     ]
 
     # Top 10 zones for bar chart

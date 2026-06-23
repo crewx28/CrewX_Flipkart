@@ -11,7 +11,6 @@ import {
 import { api, severityColor, formatCurrency, formatNumber, areaTypeStyle, roadContextStyle } from '../api'
 import SeverityBadge from '../components/SeverityBadge'
 import LoadingSpinner from '../components/LoadingSpinner'
-import { useTheme } from '../context/ThemeContext'
 
 const BENGALURU_CENTER = [12.9716, 77.5946]
 
@@ -509,12 +508,9 @@ function MapLegend({ mode }) {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-const TILE_LIGHT = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-const TILE_DARK  = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+const TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
 
 export default function CommandView() {
-  const { theme } = useTheme()
-  const tileUrl = theme === 'dark' ? TILE_DARK : TILE_LIGHT
   const [hotspots, setHotspots] = useState([])
   const [predictions, setPredictions] = useState([])
   const [events, setEvents] = useState([])
@@ -534,12 +530,35 @@ export default function CommandView() {
   const [liveData, setLiveData]       = useState(null)
   const [showLiveCircles, setShowLiveCircles] = useState(true)
 
-  // Poll live congestion every 5 min (aligned with backend polling cycle)
+  // SSE for live congestion — falls back to 60-s polling if SSE unavailable
   useEffect(() => {
-    const fetchLive = () => api.liveCongestion().then(setLiveData).catch(() => {})
-    fetchLive()
-    const id = setInterval(fetchLive, 5 * 60 * 1000)
-    return () => clearInterval(id)
+    let sse = null
+    let fallbackId = null
+
+    function startFallback() {
+      const fetch = () => api.liveCongestion().then(setLiveData).catch(() => {})
+      fetch()
+      fallbackId = setInterval(fetch, 60_000)
+    }
+
+    if (typeof EventSource !== 'undefined') {
+      api.liveCongestion().then(setLiveData).catch(() => {})
+      sse = new EventSource('/api/live-stream')
+      sse.onmessage = (e) => {
+        try { setLiveData(JSON.parse(e.data)) } catch {}
+      }
+      sse.onerror = () => {
+        sse.close(); sse = null
+        startFallback()
+      }
+    } else {
+      startFallback()
+    }
+
+    return () => {
+      if (sse) sse.close()
+      if (fallbackId) clearInterval(fallbackId)
+    }
   }, [])
 
   const runValidation = useCallback(() => {
@@ -734,7 +753,7 @@ export default function CommandView() {
               zoomControl
             >
               <TileLayer
-                url={tileUrl}
+                url={TILE_URL}
                 attribution='&copy; <a href="https://www.openstreetmap.org/">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
                 maxZoom={19}
               />

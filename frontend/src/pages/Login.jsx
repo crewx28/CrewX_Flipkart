@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import {
   Radio, Eye, EyeOff, AlertCircle, Mail, Lock,
-  LogIn, ArrowLeft, Info, ShieldCheck,
+  LogIn, ArrowLeft, ShieldCheck,
   TrendingUp, MapPin, Cpu,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
